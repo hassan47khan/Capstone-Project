@@ -28,17 +28,23 @@ const BG_LIGHT = '#f6f4ee';
 const BG_DARK = '#121a1c';
 
 /**
- * The EAS project id. Expo needs it to issue push tokens (expo-notifications),
- * so without one the app skips push registration and keeps alerts in the
- * inbox. It is not a secret: it ends up in every build. Set EAS_PROJECT_ID in
- * mobile/.env.local after `eas init`, or let `eas init` write it here.
+ * The EAS project id of @khanh047s-team/khanh047. Expo needs it to issue push
+ * tokens (expo-notifications), and `eas build` needs it to find the project.
+ * It is not a secret: it ends up in every build. It is written here, not only
+ * in mobile/.env.local, because a build started from GitHub never sees that
+ * gitignored file. EAS_PROJECT_ID still overrides it, e.g. for a personal
+ * project. `eas init` cannot write to a .ts config, so update this by hand.
  */
-const EAS_PROJECT_ID = process.env.EAS_PROJECT_ID;
+const EAS_PROJECT_ID =
+  process.env.EAS_PROJECT_ID ?? '59346649-4645-4109-8908-0d6bb18ada53';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'SubTrak',
-  slug: 'subtrak',
+  // The EAS project is @khanh047s-team/khanh047. EAS matches a project by
+  // owner + slug, so these two must equal it or `eas build` refuses to start.
+  owner: 'khanh047s-team',
+  slug: 'khanh047',
   version: '1.0.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
