@@ -190,16 +190,29 @@ let preferences = { ...mockNotificationPreferences };
 // The AI epic (11 §2): who has connected Gmail, what their scans found, trial
 // decisions, and which shared-plan payments were reminded today.
 let gmailConnected = new Set<string>();
+/** Stands in for Google withdrawing the grant (11 §2.8). See `revokeMockGmail`. */
+let gmailRevoked = new Set<string>();
 let pendingExtractions: Record<string, PendingExtraction[]> = {};
 let trialDecisions: Record<string, Trial['decision']> = {};
 let remindedPayments = new Set<string>();
 let sharedPlans: Record<string, SharedPlanList> = {};
+
+/**
+ * Marks a connected account's grant as withdrawn, the way Google can at any
+ * time. The real server sets `revoked_at` when a refresh is refused
+ * (backend/extraction/service.py); there is no API to ask for it, so a test
+ * reaches for this.
+ */
+export function revokeMockGmail(email: string): void {
+  gmailRevoked.add(email);
+}
 
 export function resetMockState(): void {
   subscriptionOverrides = {};
   preferences = { ...mockNotificationPreferences };
   resetCreatedSubscriptions();
   gmailConnected = new Set();
+  gmailRevoked = new Set();
   pendingExtractions = {};
   trialDecisions = {};
   remindedPayments = new Set();
@@ -786,6 +799,7 @@ export const routes: Route[] = [
         return fail(400, 'gmail_denied', 'Access was denied or timed out.');
       }
       gmailConnected.add(account.profile.email);
+      gmailRevoked.delete(account.profile.email);
       return ok({
         provider: 'gmail',
         email: account.profile.email,
@@ -794,10 +808,43 @@ export const routes: Route[] = [
     }),
   },
   {
+    method: 'GET',
+    pattern: '/integrations/gmail',
+    handler: protectedRoute((_request, account) => {
+      const email = account.profile.email;
+      // `gmailRevoked` stands in for Google withdrawing the grant (11 §2.8):
+      // a test adds to it to get the Reconnect state.
+      if (gmailRevoked.has(email)) {
+        return ok({
+          connected: false,
+          needs_reconnect: true,
+          email,
+          connected_at: '2026-10-01T09:00:00Z',
+        });
+      }
+      return gmailConnected.has(email)
+        ? ok({
+            connected: true,
+            needs_reconnect: false,
+            email,
+            connected_at: '2026-10-01T09:00:00Z',
+          })
+        : ok({
+            connected: false,
+            needs_reconnect: false,
+            email: null,
+            connected_at: null,
+          });
+    }),
+  },
+  {
     method: 'DELETE',
     pattern: '/integrations/gmail',
     handler: protectedRoute((_request, account) => {
       gmailConnected.delete(account.profile.email);
+      // Disconnecting is the user's own choice, so the row goes back to
+      // Connect rather than nagging them to reconnect.
+      gmailRevoked.delete(account.profile.email);
       pendingExtractions[account.profile.email] = [];
       return ok(null, 204);
     }),

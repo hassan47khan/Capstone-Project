@@ -282,3 +282,61 @@ def test_pending_reviews_expire_by_themselves():
     ttl = indexes["pending_extractions_expires_at_ttl"]
     assert ttl["key"] == [("expires_at", 1)]
     assert ttl["expireAfterSeconds"] == 0
+
+
+# GET /integrations/gmail — the Connected email row's three states (11 §2.8)
+
+
+@pytest.mark.django_db
+def test_status_when_never_connected(api, contract):
+    body = contract(api.get(DISCONNECT), "/integrations/gmail")
+
+    assert body == {
+        "connected": False,
+        "needs_reconnect": False,
+        "email": None,
+        "connected_at": None,
+    }
+
+
+@pytest.mark.django_db
+def test_status_when_connected(api, contract, google):
+    connect(api)
+
+    body = contract(api.get(DISCONNECT), "/integrations/gmail")
+
+    assert body["connected"] is True
+    assert body["needs_reconnect"] is False
+    assert body["email"]
+
+
+@pytest.mark.django_db
+def test_status_when_google_has_withdrawn_the_grant(api, google):
+    """The state the endpoint exists for: consented once, refused since. It
+    reads differently from never having connected — Reconnect, not Connect."""
+    connect(api)
+    GmailConnection.objects.all().update(revoked_at=timezone.now())
+
+    body = api.get(DISCONNECT).json()
+
+    assert body["connected"] is False
+    assert body["needs_reconnect"] is True
+    # Still named, so the row can say which account to reconnect.
+    assert body["email"]
+
+
+@pytest.mark.django_db
+def test_status_after_disconnecting_is_not_reconnect(api, google):
+    """Disconnecting is the user's own choice, so the row goes back to
+    Connect rather than nagging them to reconnect."""
+    connect(api)
+    api.delete(DISCONNECT)
+
+    body = api.get(DISCONNECT).json()
+
+    assert (body["connected"], body["needs_reconnect"]) == (False, False)
+
+
+@pytest.mark.django_db
+def test_status_needs_a_token():
+    assert APIClient().get(DISCONNECT).status_code == 401

@@ -45,16 +45,25 @@ const BLANK: Person = { name: '', email: '' };
 export function NewSharedPlanSheet({
   visible,
   onClose,
+  /**
+   * Chosen already, from "Split this plan" on Subscription detail (11 §2.6).
+   * The picker still shows, so the choice is visible and changeable rather
+   * than hidden in a sheet the user did not fill in themselves.
+   */
+  subscriptionId: preselected,
 }: {
   visible: boolean;
   onClose: () => void;
+  subscriptionId?: string;
 }) {
   const styles = useStyles();
   const queryClient = useQueryClient();
   const toast = useToast();
   // The sheet doesn't scroll on its own; five people would push Save off screen.
   const { height } = useWindowDimensions();
-  const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
+  const [subscriptionId, setSubscriptionId] = useState<string | null>(
+    preselected ?? null,
+  );
   const [people, setPeople] = useState<Person[]>([BLANK]);
   const [error, setError] = useState<string>();
 
@@ -71,7 +80,7 @@ export function NewSharedPlanSheet({
   const canSave = subscriptionId !== null && named.length > 0;
 
   const reset = () => {
-    setSubscriptionId(null);
+    setSubscriptionId(preselected ?? null);
     setPeople([BLANK]);
     setError(undefined);
   };

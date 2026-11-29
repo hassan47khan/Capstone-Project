@@ -591,17 +591,30 @@ describe('Spend over time (08 §2.1)', () => {
   });
 
   it('with motion on, the line starts hidden and draws in', async () => {
+    const undrawn = () =>
+      Number(hidden('analytics-spend-line').props.strokeDashoffset ?? 0);
+
     await renderAnalytics();
     await screen.findByTestId('analytics-spend');
-    await layOut(300);
 
-    expect(Number(hidden('analytics-spend-line').props.strokeDashoffset)).toBeGreaterThan(
-      0,
-    );
-    // Let the draw finish, so it doesn't update the screen after the test.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-    });
+    // Fake timers only from here, once the data is in: the 300ms draw starts on
+    // layout, and on a loaded CI worker more than 300ms of real time could pass
+    // between the layout commit and the assertion below, leaving the line fully
+    // drawn and the test red for no reason. Switching after the network work
+    // avoids hanging MSW on mocked timers.
+    jest.useFakeTimers();
+    try {
+      await layOut(300);
+      expect(undrawn()).toBeGreaterThan(0);
+
+      // And it does finish, rather than stopping part-drawn.
+      await act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+      expect(undrawn()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("the mock's year ends in Home's two months, so the screens agree", () => {

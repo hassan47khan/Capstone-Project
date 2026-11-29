@@ -18,6 +18,7 @@ from . import sharing, trials
 from .serializers import (
     GmailConnectInputSerializer,
     GmailConnectionSerializer,
+    GmailStatusSerializer,
     MarkPaidInputSerializer,
     PendingExtractionListSerializer,
     ReminderSerializer,
@@ -239,6 +240,20 @@ class GmailConnectView(APIView):
 
 
 class GmailView(APIView):
+    @extend_schema(
+        operation_id="gmail_status",
+        tags=["integrations"],
+        responses={200: GmailStatusSerializer, **errors(401)},
+    )
+    def get(self, request):
+        """Whether Gmail is connected, and whether it needs reconnecting (11 §2.8).
+
+        `needs_reconnect` is how Settings shows "Reconnect" instead of a dead
+        row: a refresh token Google refuses marks the connection revoked
+        (`access_token_for`), and the user has to consent again.
+        """
+        return Response(GmailStatusSerializer(gmail_service.status_for(request.user)).data)
+
     @extend_schema(
         operation_id="gmail_disconnect",
         tags=["integrations"],

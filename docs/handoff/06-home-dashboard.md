@@ -240,14 +240,33 @@ Donut sweep is **skipped entirely** under reduced motion — render final state.
 
 ## 9. Definition of done
 
-- [ ] Only one Home screen exists; the other 3 variants are not in the codebase.
-- [ ] Every figure comes from the API; the screen performs no arithmetic.
-- [ ] Upcoming Renewals sorted by date ascending — verified with seed data.
-- [ ] Urgent Attention hidden entirely when empty.
-- [ ] No add button and no brand mark in the header (greeting + avatar only).
-- [ ] Legend percentages sum to exactly 100.
-- [ ] Spend figure is `color.text`; card fill is `surface`.
-- [ ] Donut colors match Analytics exactly (`08 §3`).
-- [ ] Skeleton, empty, offline, partial-failure states all verified.
-- [ ] Currency switch re-renders this screen; no second screen was built.
-- [ ] Seed data renders $129.20 with the `04 §4.3` category breakdown.
+- [x] Only one Home screen exists; the other 3 variants are not in the codebase.
+- [x] Every figure comes from the API; the screen performs no arithmetic.
+- [x] Upcoming Renewals sorted by date ascending — verified with seed data.
+- [x] Urgent Attention hidden entirely when empty.
+- [x] No add button and no brand mark in the header (greeting + avatar only).
+- [x] Legend percentages sum to exactly 100.
+- [x] Spend figure is `color.text`; card fill is `surface`.
+- [x] Donut colors match Analytics exactly (`08 §3`).
+- [x] Skeleton, empty, offline, partial-failure states all verified.
+- [x] Currency switch re-renders this screen; no second screen was built.
+- [x] Seed data renders $129.20 with the `04 §4.3` category breakdown.
+
+**Ticked 2026-11-29, with the evidence for each.** `features/home` holds one
+screen; the other three variants were never built. No arithmetic: the lint rule
+from `01 §4` forbids `Number`/`parseFloat` on an amount under `src/features`,
+and the figures come from `/analytics/summary` and `/analytics/upcoming`.
+Date order and the percentages are guaranteed where they are computed, and
+asserted there:
+`backend/subscriptions/tests/test_api_analytics.py::test_upcoming_is_every_bill_in_the_next_30_days_in_date_order`
+and `:52`'s `sum(...) == 100`; `04 §4.3`'s $129.20 breakdown is asserted in the
+same file and mirrored in `mobile/src/test/contractFixtures.ts`, whose six
+percentages sum to 100. The header, the hidden Urgent section, the spend
+figure's token and the four states are asserted in `HomeScreen.test.tsx`;
+the donut and Analytics read one `categoryColors` table from `src/theme`.
+A currency change invalidates this screen's queries
+(`settingsWriteInvalidations`, asserted in `SelectCurrencyScreen.test.tsx`).
+
+Still open, and not a Home problem: the $129.20 figure moving **on a device**
+against the real API is a manual check — see `11 §3.6` for why the mock cannot
+stand in for it.

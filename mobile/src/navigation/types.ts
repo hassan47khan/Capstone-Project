@@ -58,7 +58,12 @@ export type CalendarStackParamList = {
 /** The Settings tab's stack (handoff 11 §2.3, §2.6). Root named as above. */
 export type SettingsStackParamList = {
   SettingsMain: undefined;
-  SharedPlans: undefined;
+  /**
+   * `splitSubscriptionId` opens the New shared plan sheet with that
+   * subscription already chosen — "Split this plan" on Subscription detail
+   * (11 §2.6). Optional: the Settings row opens the plain list.
+   */
+  SharedPlans: { splitSubscriptionId?: string } | undefined;
   ConnectEmail: undefined;
   /** Handoff 10 §3.1, §3.3. */
   Family: undefined;

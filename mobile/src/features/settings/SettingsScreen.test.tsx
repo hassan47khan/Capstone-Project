@@ -193,6 +193,59 @@ describe('Settings root (09 §1)', () => {
   });
 });
 
+describe('the Connected email row (11 §2.8)', () => {
+  const serveGmail = (body: object) =>
+    server.use(http.get('*/integrations/gmail', () => HttpResponse.json(body)));
+
+  it('names the connected account', async () => {
+    serveGmail({
+      connected: true,
+      needs_reconnect: false,
+      email: 'alex@subtrak.test',
+      connected_at: '2026-10-01T09:00:00Z',
+    });
+    await renderSettings();
+
+    await waitFor(() =>
+      expect(label('settings-connect-email')).toBe('Connected email, alex@subtrak.test'),
+    );
+  });
+
+  it('says Reconnect when Google has withdrawn the grant', async () => {
+    // Showing the address as though it still worked would leave the user with
+    // scans that fail for no visible reason.
+    serveGmail({
+      connected: false,
+      needs_reconnect: true,
+      email: 'alex@subtrak.test',
+      connected_at: '2026-10-01T09:00:00Z',
+    });
+    await renderSettings();
+
+    await waitFor(() =>
+      expect(label('settings-connect-email')).toBe(
+        `Connected email, ${SETTINGS_COPY.reconnect}`,
+      ),
+    );
+  });
+
+  it('says Not connected when it never was', async () => {
+    serveGmail({
+      connected: false,
+      needs_reconnect: false,
+      email: null,
+      connected_at: null,
+    });
+    await renderSettings();
+
+    await waitFor(() =>
+      expect(label('settings-connect-email')).toBe(
+        `Connected email, ${SETTINGS_COPY.notConnected}`,
+      ),
+    );
+  });
+});
+
 describe('the rows lead to their screens', () => {
   it.each([
     ['settings-currency', 'SelectCurrency'],

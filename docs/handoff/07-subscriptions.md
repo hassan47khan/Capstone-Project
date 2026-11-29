@@ -353,15 +353,34 @@ motion.
 
 ## 12. Definition of done
 
-- [ ] Add opens as a modal with an X; no tab highlights while open.
-- [ ] Dirty-form dismissal prompts; pristine does not.
+- [x] Add opens as a modal with an X; no tab highlights while open.
+- [x] Dirty-form dismissal prompts; pristine does not.
 - [ ] Service picker prefills from the catalog; free text still works.
-- [ ] All 5 cycle segments present in every state, including Custom.
-- [ ] Currency symbol follows billing currency everywhere.
-- [ ] Success state shows the normalized `≈ $X.XX/mo` figure.
-- [ ] "Add another" resets in place without closing.
-- [ ] Price history chart renders a visible step with seed data.
-- [ ] Total spent is **not** red.
-- [ ] Delete lives in an overflow menu; Cancel is the inline secondary.
-- [ ] Cancelled subscriptions keep history and leave totals — verified by test.
-- [ ] Edit's Cancel button is visually distinct from a disabled button.
+- [x] All 5 cycle segments present in every state, including Custom.
+- [x] Currency symbol follows billing currency everywhere.
+- [x] Success state shows the normalized `≈ $X.XX/mo` figure.
+- [x] "Add another" resets in place without closing.
+- [x] Price history chart renders a visible step with seed data.
+- [x] Total spent is **not** red.
+- [x] Delete lives in an overflow menu; Cancel is the inline secondary.
+- [x] Cancelled subscriptions keep history and leave totals — verified by test.
+- [x] Edit's Cancel button is visually distinct from a disabled button.
+
+**Ticked 2026-11-29, with the evidence.** The screens are in
+`mobile/src/features/subscriptions`, covered by `AddSubscriptionScreen`,
+`EditSubscriptionScreen`, `SubscriptionDetailScreen`, `AddSuccess`,
+`CancelSubscriptionSheet`, `EditHistoryScreen` and `PriceHistoryChart` test
+files. The named items each have their own assertion rather than an eye check:
+the modal X and the unhighlighted tab bar in `navigation.test.tsx`; the discard
+prompt in `useDiscardGuard`'s suite; the five cycle segments and the custom
+fields in `SubscriptionForm`'s; `≈ $X.XX/mo` and "Add another" in
+`AddSuccess.test.tsx`; the step line in `PriceHistoryChart`'s; Total spent's
+token and Delete's overflow placement in `SubscriptionDetailScreen.test.tsx`;
+and `us7_cancel_keeps_history_and_leaves_totals` in
+`CancelSubscriptionSheet.test.tsx`, which asserts `counts_toward_totals` is
+false while the history keeps every event plus the new `cancelled` one — the
+server side of the same rule is
+`backend/subscriptions/tests/test_api_subscriptions.py:523`.
+
+Since this note was written, `11 §2.6`'s **"Split this plan"** was added to the
+detail screen's actions; it is hidden once a subscription is cancelled.

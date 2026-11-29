@@ -48,6 +48,11 @@ import {
   useToast,
 } from '@/components';
 import type { SettingsStackParamList } from '@/navigation/types';
+import {
+  extractionKeys,
+  getGmailStatus,
+  type GmailStatus,
+} from '@/features/extraction/api';
 import { useSession } from '@/session/SessionContext';
 import { makeStyles, sizes, spacing, useTheme } from '@/theme';
 
@@ -69,6 +74,10 @@ export const SETTINGS_COPY = {
   sharedPlans: 'Shared plans',
   family: 'Family',
   connectedEmail: 'Connected email',
+  // 11 §2.8: Google can withdraw the grant at any time, and the row has to
+  // say so rather than look connected and fail on the next scan.
+  reconnect: 'Reconnect',
+  notConnected: 'Not connected',
   gallery: 'Component gallery',
   signOutTitle: 'Sign out?',
   signOutMessage: 'You can sign back in anytime.',
@@ -78,6 +87,18 @@ export const SETTINGS_COPY = {
 // "USD ($)", "EUR (€)", "JPY (¥)".
 export function currencyValue(code: string): string {
   return `${code} (${currencySymbol(code)})`;
+}
+
+/**
+ * The Connected email row's trailing value (11 §2.8).
+ *
+ * Three states, not two. A withdrawn grant says "Reconnect" rather than
+ * showing the address as though it still worked — the scan would fail with
+ * `gmail_not_connected` and the user would have no idea why.
+ */
+export function connectedEmailValue(status: GmailStatus): string {
+  if (status.needs_reconnect) return SETTINGS_COPY.reconnect;
+  return status.email && status.connected ? status.email : SETTINGS_COPY.notConnected;
 }
 
 /**
@@ -130,6 +151,10 @@ export function SettingsScreen() {
   const settings = useQuery({
     queryKey: queryKeys.settings.detail(),
     queryFn: meApi.getSettings,
+  });
+  const gmail = useQuery({
+    queryKey: extractionKeys.gmail(),
+    queryFn: getGmailStatus,
   });
 
   // Only the date format saves from this screen; the other two have their own.
@@ -214,6 +239,7 @@ export function SettingsScreen() {
         />
         <SettingsRow
           label={SETTINGS_COPY.connectedEmail}
+          value={gmail.data ? connectedEmailValue(gmail.data) : undefined}
           onPress={() => stack.navigate('ConnectEmail')}
           testID="settings-connect-email"
         />

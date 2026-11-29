@@ -1374,6 +1374,31 @@ paths:
                 $ref: '#/components/schemas/Health'
           description: ''
   /api/v1/integrations/gmail:
+    get:
+      operationId: gmail_status
+      description: |-
+        Whether Gmail is connected, and whether it needs reconnecting (11 §2.8).
+
+        `needs_reconnect` is how Settings shows "Reconnect" instead of a dead
+        row: a refresh token Google refuses marks the connection revoked
+        (`access_token_for`), and the user has to consent again.
+      tags:
+      - integrations
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GmailStatus'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Missing, expired or invalid token.
     delete:
       operationId: gmail_disconnect
       description: Revoke Gmail access and delete every pending extraction.
@@ -3166,6 +3191,38 @@ components:
       - connected_at
       - email
       - provider
+    GmailStatus:
+      type: object
+      description: |-
+        What Settings needs to draw the Connected email row (11 §2.8).
+
+        Three states, not two: never connected, connected, and connected-but-
+        revoked. The third is why this endpoint exists — Google can withdraw the
+        grant at any time, and without somewhere to ask, the app only finds out by
+        failing a scan.
+      properties:
+        connected:
+          type: boolean
+          description: True only when a usable grant is stored.
+        needs_reconnect:
+          type: boolean
+          description: True when a grant was stored and Google has since refused it.
+        email:
+          type:
+          - string
+          - 'null'
+          format: email
+          description: The connected Google account; null if never connected.
+        connected_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      required:
+      - connected
+      - connected_at
+      - email
+      - needs_reconnect
     Health:
       type: object
       properties:

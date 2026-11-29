@@ -611,7 +611,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * @description Whether Gmail is connected, and whether it needs reconnecting (11 §2.8).
+         *
+         *     `needs_reconnect` is how Settings shows "Reconnect" instead of a dead
+         *     row: a refresh token Google refuses marks the connection revoked
+         *     (`access_token_for`), and the user has to consent again.
+         */
+        get: operations["gmail_status"];
         put?: never;
         post?: never;
         /** @description Revoke Gmail access and delete every pending extraction. */
@@ -1329,6 +1336,27 @@ export interface components {
             email: string;
             /** Format: date-time */
             connected_at: string;
+        };
+        /**
+         * @description What Settings needs to draw the Connected email row (11 §2.8).
+         *
+         *     Three states, not two: never connected, connected, and connected-but-
+         *     revoked. The third is why this endpoint exists — Google can withdraw the
+         *     grant at any time, and without somewhere to ask, the app only finds out by
+         *     failing a scan.
+         */
+        GmailStatus: {
+            /** @description True only when a usable grant is stored. */
+            connected: boolean;
+            /** @description True when a grant was stored and Google has since refused it. */
+            needs_reconnect: boolean;
+            /**
+             * Format: email
+             * @description The connected Google account; null if never connected.
+             */
+            email: string | null;
+            /** Format: date-time */
+            connected_at: string | null;
         };
         Health: {
             status: string;
@@ -3713,6 +3741,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    gmail_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailStatus"];
+                };
+            };
+            /** @description Missing, expired or invalid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

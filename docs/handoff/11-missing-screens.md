@@ -302,7 +302,7 @@ prices and 2–6 participants, shares sum to the price exactly.
 | Malformed model JSON | Validate → retry once → fall back to a blank Add form |
 | Model returns a value not in the email | Grounding rule: field blanked and flagged |
 | Reminder date already past | "Reminder due now" (§2.4) |
-| OAuth token revoked | Settings → Connected email shows "Reconnect"; scans fail with the error variant |
+| OAuth token revoked | **Built 2026-11-29.** `GET /integrations/gmail` reports `needs_reconnect`, so Settings → Connected email reads "Reconnect" and Connect email names the lapsed account with a Reconnect primary. Three states, not two: never connected, connected, withdrawn. |
 | "New shared plan" (not designed) | Sheet: pick a subscription → add participants (name, optional email) → equal split preview with the remainder cent shown → save |
 
 ### 2.9 Privacy
@@ -396,12 +396,38 @@ tuned for a cream background will not hold up on a dark surface, and each
 dark-mode pair needs its own contrast check.
 
 ### 3.6 Definition of done
-- [ ] Calendar tab built; no dead tab remains.
-- [ ] TrialShield and SharedPlans reachable from the places named in §2.5 / §2.6.
+
+**Partly ticked 2026-11-29.** The Calendar tab is `features/calendar` (#175) and
+the per-tab boundary is `navigation/TabErrorBoundary.tsx` (#176). SharedPlans is
+now reachable both ways §2.6 names: the Settings row, and **"Split this plan" on
+Subscription detail**, which crosses into the Settings tab and opens the
+new-plan sheet with that subscription already chosen. TrialShield is reachable
+from Home's alert card and the Calendar header (#175). The unticked boxes below
+are the ones still open, with why.
+
+- [x] Calendar tab built; no dead tab remains.
+- [x] TrialShield and SharedPlans reachable from the places named in §2.5 / §2.6.
 - [ ] Every list has all three empty-state types where applicable.
 - [ ] Every screen has loading, error, and offline states.
-- [ ] Error boundary per tab.
+- [x] Error boundary per tab.
 - [ ] Offline queue flushes correctly on reconnect.
 - [ ] Every screen verified in dark theme with its own contrast report.
-- [ ] Smoke test: register → verify → add → correct total on Home → edit price →
+- [~] Smoke test: register → verify → add → correct total on Home → edit price →
       history event appears → cancel → leaves the total.
+
+`mobile/src/test/smoke.test.tsx` runs the middle of that chain through the real
+navigator against the mock API: Home → add → it appears in Analytics' list →
+open it → edit the price → detail shows it → the history event is there →
+cancel. It is the only test that joins the steps up, so it catches a route
+registered under the wrong name or a save whose response the next screen cannot
+read. Two parts are deliberately **not** in it:
+
+- **"Correct total on Home."** The mock's `/analytics/summary` returns the
+  canonical fixture instead of recomputing from what was just created, and
+  making it recompute would put a second money engine in the test suite, free
+  to drift from the real one (it already would have — see the EUR
+  118.56-vs-118.57 note in `contractFixtures.ts`). The totals are asserted
+  where they are computed, in the backend suite on seed data. **The figure
+  moving on a device is still a manual check against the real API.**
+- **Register and verify.** Those have their own suites (`05`); routing a token
+  through them here would test the mock's token format, not the app.

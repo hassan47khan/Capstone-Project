@@ -608,6 +608,25 @@ class GmailConnectionSerializer(serializers.Serializer):
     connected_at = serializers.DateTimeField()
 
 
+class GmailStatusSerializer(serializers.Serializer):
+    """What Settings needs to draw the Connected email row (11 §2.8).
+
+    Three states, not two: never connected, connected, and connected-but-
+    revoked. The third is why this endpoint exists — Google can withdraw the
+    grant at any time, and without somewhere to ask, the app only finds out by
+    failing a scan.
+    """
+
+    connected = serializers.BooleanField(help_text="True only when a usable grant is stored.")
+    needs_reconnect = serializers.BooleanField(
+        help_text="True when a grant was stored and Google has since refused it."
+    )
+    email = serializers.EmailField(
+        allow_null=True, help_text="The connected Google account; null if never connected."
+    )
+    connected_at = serializers.DateTimeField(allow_null=True)
+
+
 # Charges (US-19) ------------------------------------------------------------
 
 

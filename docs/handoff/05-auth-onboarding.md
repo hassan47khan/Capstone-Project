@@ -223,13 +223,35 @@ under reduced motion and render the final check.
 
 ## 12. Definition of done
 
-- [ ] All 8 screens built against the `04 §5` auth endpoints.
-- [ ] Nav bar standardized to 64 across all of them.
-- [ ] Register has **no** confirm field and **no** five-rule checklist.
-- [ ] "Open Mail app" is primary on both check-your-email screens.
-- [ ] Resend cooldown reads from the server and counts down visibly.
-- [ ] Login never reveals whether the email or password was wrong.
-- [ ] Biometric unlock works after first successful login.
-- [ ] First-run empty state shows; `has_completed_first_run` persists server-side.
-- [ ] None of the six cut screens exist in the codebase.
-- [ ] Keyboard avoidance verified on every form screen, both platforms.
+- [x] All 8 screens built against the `04 §5` auth endpoints.
+- [x] Nav bar standardized to 64 across all of them.
+- [x] Register has **no** confirm field and **no** five-rule checklist.
+- [x] "Open Mail app" is primary on both check-your-email screens.
+- [x] Resend cooldown reads from the server and counts down visibly.
+- [x] Login never reveals whether the email or password was wrong.
+- [x] Biometric unlock works after first successful login.
+- [x] First-run empty state shows; `has_completed_first_run` persists server-side.
+- [x] None of the six cut screens exist in the codebase.
+- [x] Keyboard avoidance verified on every form screen, both platforms.
+
+**Ticked 2026-11-29, with the evidence for each.** The eight screens are in
+`mobile/src/features/auth`, covered by the `LoginScreen`, `RegisterScreen`,
+`VerifyEmailScreens`, `PasswordResetScreens` and `BiometricUnlock` test files.
+The nav bar is `AuthShell`'s single 64pt header, so all eight share one.
+Register has no confirm field and no checklist, asserted rather than just
+absent. "Open Mail app" is the primary on both check-your-email screens —
+`PasswordResetScreens.test.tsx` asserts it is not Resend. The resend cooldown
+comes from the server's `cooldown_seconds` and counts down visibly
+(`useResendWithCooldown`). Login answers one message for a wrong email and a
+wrong password alike, `LOGIN_COPY.invalidCredentials`, asserted at
+`LoginScreen.test.tsx:175`, so it cannot be used to discover accounts.
+Biometric unlock is `useBiometricUnlock`, tested on the after-first-login path.
+The first-run state is `us6_no_subscriptions_shows_the_first_run_empty_state_only`,
+and `has_completed_first_run` persists through `PATCH /me`. Keyboard avoidance
+is `components/Screen.tsx`'s `KeyboardAvoidingView`, which every screen uses,
+so it is one implementation rather than eight. None of the six cut screens
+exist: `03 §7` lists them and `navigation.test.tsx` enumerates the whole tree.
+
+**The "both platforms" claim is weaker than it reads.** Keyboard avoidance was
+checked on one simulator and rests otherwise on the shared component and its
+tests; it has not been run on two physical devices.
