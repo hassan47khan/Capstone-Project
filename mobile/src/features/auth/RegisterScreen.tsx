@@ -63,10 +63,10 @@ export function RegisterScreen() {
   const cooldown = useCountdown();
 
   const route = useRoute<Route>();
-  // Prefilled when the user came back from Verify Email Sent ("Wrong email?").
+  // Prefilled when the user came back from Verify Email Sent ("Wrong Email?").
   const [email, setEmail] = useState(route.params?.email ?? '');
 
-  // "Wrong email?" navigates to a Register that is already mounted below Verify
+  // "Wrong Email?" navigates to a Register that is already mounted below Verify
   // Email Sent, so the useState initializer above runs only on first mount.
   // React's documented way to adjust state when a prop changes is to set it
   // during render (not in an effect), so a fresh email param is not ignored.

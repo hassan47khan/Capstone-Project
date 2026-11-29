@@ -1,5 +1,5 @@
 /**
- * The password-reset flow (05 §1, §4, §8; US-3): Forgot your password?, Check
+ * The password-reset flow (05 §1, §4, §8; US-3): Forgot Your Password?, Check
  * your email, Create a New Password, Password Updated. Against the shared
  * mock routes.
  */
@@ -62,7 +62,7 @@ async function renderFlow<R extends keyof AuthStackParamList>(
   );
 }
 
-describe('Forgot your password? (Figma "Forgot Password")', () => {
+describe('Forgot Your Password? (Figma "Forgot Password")', () => {
   it('matches the frame copy', async () => {
     await renderFlow('ForgotPassword');
 
@@ -90,7 +90,7 @@ describe('Forgot your password? (Figma "Forgot Password")', () => {
     expect(screen.getByText(FORGOT_COPY.invalidEmail)).toBeOnTheScreen();
   });
 
-  it('is prefilled when it comes back from Wrong email?', async () => {
+  it('is prefilled when it comes back from Wrong Email?', async () => {
     await renderFlow('ForgotPassword', { email: 'typo@subtrak.test' });
 
     expect(screen.getByTestId('forgot-email').props.value).toBe('typo@subtrak.test');
@@ -179,11 +179,11 @@ describe('Check Your Email, reset (05 §4 over the frame)', () => {
     expect(await screen.findByText('Resend in 0:30')).toBeOnTheScreen();
   });
 
-  it('makes Open Mail app the primary, not Resend Reset Link', async () => {
+  it('makes Open Mail App the primary, not Resend Reset Link', async () => {
     await renderFlow('ResetLinkSent', { email: 'a@subtrak.test' });
 
     const labels = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel);
-    expect(labels).toEqual(['Open Mail app', 'Resend', 'Wrong email?', 'Back to Log In']);
+    expect(labels).toEqual(['Open Mail App', 'Resend', 'Wrong Email?', 'Back to Log In']);
     expect(screen.getByText(/We sent a password reset link to/)).toBeOnTheScreen();
   });
 
@@ -231,7 +231,7 @@ describe('Check Your Email, reset (05 §4 over the frame)', () => {
     open.mockRestore();
   });
 
-  it('Wrong email? goes back with the address filled in', async () => {
+  it('Wrong Email? goes back with the address filled in', async () => {
     await renderFlow('ResetLinkSent', { email: 'typo@subtrak.test' });
 
     await fireEvent.press(screen.getByTestId('reset-wrong-email'));

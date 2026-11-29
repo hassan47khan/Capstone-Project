@@ -1,5 +1,5 @@
 /**
- * Forgot your password? (handoff 05 §1, US-3; Figma "Forgot Password").
+ * Forgot Your Password? (handoff 05 §1, US-3; Figma "Forgot Password").
  *
  * The request always succeeds for a well-formed email, registered or not, so
  * the screen cannot be used to discover accounts. It moves straight on to
@@ -27,7 +27,7 @@ import { cooldownFrom } from './useResendWithCooldown';
 import { isValidEmail } from './validation';
 
 export const FORGOT_COPY = {
-  title: 'Forgot your password?',
+  title: 'Forgot Your Password?',
   subtitle:
     "Enter the email address associated with your account and we'll send you a password reset link.",
   invalidEmail: 'Enter a valid email address.',
@@ -44,7 +44,7 @@ export function ForgotPasswordScreen() {
   const toast = useToast();
   const cooldown = useCountdown();
 
-  // Prefilled when the user came back from Reset Link Sent ("Wrong email?").
+  // Prefilled when the user came back from Reset Link Sent ("Wrong Email?").
   const [email, setEmail] = useState(route.params?.email ?? '');
   const [touched, setTouched] = useState(false);
   const [formError, setFormError] = useState<string>();

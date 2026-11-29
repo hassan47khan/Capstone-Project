@@ -13,7 +13,7 @@
  * category fills the plot. That scaling is geometry only: nothing here adds or
  * divides an amount. Drawn with react-native-svg, like every chart in the app.
  */
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
 
 import type { CategorySpend } from '@/api/analyticsTypes';
@@ -35,6 +35,8 @@ export const UNCATEGORIZED_SLUG = 'uncategorized';
 
 /** Bar width. The column around it is wider, so the tap target stays large. */
 const BAR_WIDTH = spacing.xxl;
+/** A long amount may shrink a little to fit its column, never further. */
+const MIN_FONT_SCALE = 0.85;
 /** A tiny share still gets a visible stub. */
 const MIN_BAR = spacing.xs;
 
@@ -69,7 +71,9 @@ export function CategoryBars({
   const maxPercent = rows.reduce((max, row) => Math.max(max, row.percent), 0);
   return (
     <View testID="category-bars">
-      <View style={styles.plot}>
+      {/* The columns share the width, but never drop below a 44pt touch target:
+          with many categories the chart scrolls sideways instead of squeezing. */}
+      <ScrollView horizontal contentContainerStyle={styles.plot} testID="category-plot">
         {rows.map((row) => {
           const slug = slugFor(row);
           const amount = formatMoney(row.amount.amount, row.amount.currency).display;
@@ -88,6 +92,7 @@ export function CategoryBars({
                 style={styles.amount}
                 numberOfLines={1}
                 adjustsFontSizeToFit
+                minimumFontScale={MIN_FONT_SCALE}
                 importantForAccessibility="no"
               >
                 {amount}
@@ -110,7 +115,7 @@ export function CategoryBars({
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       {/* The colour key. The bars above are the buttons; this only names them. */}
       <View
@@ -138,6 +143,7 @@ const useStyles = makeStyles(({ colors, typography }) => ({
   plot: {
     flexDirection: 'row',
     alignItems: 'flex-end',
+    flexGrow: 1,
     gap: spacing.xs,
     paddingTop: spacing.sm,
   },
@@ -145,6 +151,7 @@ const useStyles = makeStyles(({ colors, typography }) => ({
   // reads as something to tap.
   column: {
     flex: 1,
+    minWidth: sizes.minTouch,
     backgroundColor: colors.surface,
     borderWidth: sizes.hairline,
     borderColor: colors.border,

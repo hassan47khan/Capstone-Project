@@ -116,7 +116,7 @@ export function Section({
 }: {
   title?: string;
   action?: ReactNode;
-  /** With onToggle, the header becomes a show/hide button and hides children. */
+  /** With onToggle, a chevron button beside the heading shows or hides children. */
   collapsed?: boolean;
   onToggle?: () => void;
   children: ReactNode;
@@ -127,29 +127,25 @@ export function Section({
   const Chevron = collapsed ? ChevronDown : ChevronUp;
   return (
     <View style={styles.section} testID={testID}>
-      {title && onToggle ? (
-        <Pressable
-          onPress={onToggle}
-          accessibilityRole="button"
-          accessibilityLabel={title}
-          accessibilityState={{ expanded: !collapsed }}
-          accessibilityHint={collapsed ? 'Shows the section' : 'Hides the section'}
-          style={({ pressed }) => [
-            styles.sectionHeader,
-            styles.sectionToggle,
-            pressed && styles.pressed,
-          ]}
-          testID={testID ? `${testID}-toggle` : undefined}
-        >
-          <Text style={styles.sectionTitle}>{title}</Text>
-          <Chevron size={sizes.icon} color={colors.textMuted} strokeWidth={2} />
-        </Pressable>
-      ) : title ? (
+      {title ? (
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">
+          {/* Stays a heading for screen readers; tapping it also folds the section. */}
+          <Text style={styles.sectionTitle} accessibilityRole="header" onPress={onToggle}>
             {title}
           </Text>
           {action}
+          {onToggle ? (
+            <Pressable
+              onPress={onToggle}
+              accessibilityRole="button"
+              accessibilityLabel={`${collapsed ? 'Show' : 'Hide'} ${title}`}
+              accessibilityState={{ expanded: !collapsed }}
+              style={({ pressed }) => [styles.sectionToggle, pressed && styles.pressed]}
+              testID={testID ? `${testID}-toggle` : undefined}
+            >
+              <Chevron size={sizes.icon} color={colors.textMuted} strokeWidth={2} />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {collapsed ? null : children}
@@ -482,7 +478,10 @@ const useStyles = makeStyles(({ colors, typography }) => ({
     justifyContent: 'space-between',
   },
   sectionToggle: {
+    minWidth: sizes.minTouch,
     minHeight: sizes.minTouch,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   // TODO(tokens): 06 asks for DM Serif 18/24; displaySm (20/28) is the nearest.
   sectionTitle: {

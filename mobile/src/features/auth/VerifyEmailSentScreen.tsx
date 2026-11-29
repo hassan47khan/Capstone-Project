@@ -2,7 +2,7 @@
  * Check your email, after registering (handoff 05 §4, US-1).
  *
  * Changed from the prototype on purpose (05 §4): the next step is to open the
- * mail app, so "Open Mail app" is the primary and Resend is secondary. Resend
+ * mail app, so "Open Mail App" is the primary and Resend is secondary. Resend
  * is disabled while the server's cooldown runs, with the countdown visible
  * ("Resend in 0:42"), so it never offers a press the server would reject.
  *
@@ -135,7 +135,7 @@ export function VerifyEmailSentScreen() {
       <FormError message={resend.error} />
 
       <Button
-        label="Open Mail app"
+        label="Open Mail App"
         onPress={onOpenMail}
         fullWidth
         testID="verify-open-mail"
@@ -155,7 +155,7 @@ export function VerifyEmailSentScreen() {
 
       <View style={styles.links}>
         <Button
-          label="Wrong email?"
+          label="Wrong Email?"
           variant="ghost"
           onPress={() => leave('Register')}
           disabled={loadingEmail}

@@ -72,7 +72,7 @@ beforeEach(async () => {
 });
 
 describe('Check Your Email (05 §4)', () => {
-  it('names the inbox and makes Open Mail app the primary', async () => {
+  it('names the inbox and makes Open Mail App the primary', async () => {
     await renderAt('VerifyEmailSent', { email: 'new@subtrak.test' });
 
     expect(screen.getByRole('header', { name: VERIFY_COPY.title })).toBeOnTheScreen();
@@ -82,7 +82,7 @@ describe('Check Your Email (05 §4)', () => {
     ).toBeTruthy();
     // Order is the hierarchy: primary, then Resend, then the two links.
     const labels = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel);
-    expect(labels).toEqual(['Open Mail app', 'Resend', 'Wrong email?', 'Back to Log In']);
+    expect(labels).toEqual(['Open Mail App', 'Resend', 'Wrong Email?', 'Back to Log In']);
   });
 
   it('opens the mail app', async () => {
@@ -225,7 +225,7 @@ describe('Check Your Email (05 §4)', () => {
     expect(await screen.findByText(MOCK_EMAILS.full)).toBeOnTheScreen();
   });
 
-  it('Wrong email? goes back to Register with the email filled in', async () => {
+  it('Wrong Email? goes back to Register with the email filled in', async () => {
     await renderAt('VerifyEmailSent', { email: 'typo@subtrak.test' });
 
     await fireEvent.press(screen.getByTestId('verify-wrong-email'));

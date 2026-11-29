@@ -73,7 +73,7 @@ export function rowsInCategory(
 export function CategoryDetailScreen() {
   const styles = useStyles();
   const navigation = useNavigation<Navigation>();
-  const { slug, name } = useRoute<Route>().params;
+  const { slug, name, from } = useRoute<Route>().params;
 
   // The same keys as Home and Analytics, so this opens from cache.
   const summary = useQuery({
@@ -101,7 +101,7 @@ export function CategoryDetailScreen() {
     >
       <Header
         title={name}
-        backLabel={CATEGORY_DETAIL_COPY.back}
+        backLabel={from ?? CATEGORY_DETAIL_COPY.back}
         onBack={() => navigation.goBack()}
       />
 

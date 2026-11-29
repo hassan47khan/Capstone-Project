@@ -50,7 +50,7 @@ export const SETTINGS_COPY = {
   family: 'Family',
   connectedEmail: 'Connected Email',
   gallery: 'Component Gallery',
-  signOutTitle: 'Sign out?',
+  signOutTitle: 'Sign Out?',
   signOutMessage: 'You can sign back in anytime.',
   signOutConfirm: 'Sign Out',
 } as const;

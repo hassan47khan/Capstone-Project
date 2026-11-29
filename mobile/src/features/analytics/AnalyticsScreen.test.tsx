@@ -176,7 +176,7 @@ describe('Spending by Category (08 §2.2, §3)', () => {
     await fireEvent.press(await screen.findByTestId('analytics-category-entertainment'));
     expect(await screen.findByTestId('stub')).toHaveTextContent('CategoryDetail');
     expect(screen.getByTestId('stub-params')).toHaveTextContent(
-      '{"slug":"entertainment","name":"Entertainment"}',
+      '{"slug":"entertainment","name":"Entertainment","from":"Analytics"}',
     );
   });
 

@@ -151,7 +151,7 @@ describe('auth gate (03 §5)', () => {
     expect(mockLoginRenders).not.toHaveBeenCalled();
   });
 
-  it('case 3: "Wrong email?" signs out and lands on Register with the email filled in', async () => {
+  it('case 3: "Wrong Email?" signs out and lands on Register with the email filled in', async () => {
     server.use(
       http.get('*/me', () =>
         HttpResponse.json({
@@ -445,7 +445,7 @@ describe('the full tree is navigable (03 §1)', () => {
     ['Register', undefined, 'Create Your Account'],
     ['VerifyEmailSent', undefined, 'Check Your Email'],
     ['EmailConfirmed', { token: 't' }, 'Email Confirmed'],
-    ['ForgotPassword', undefined, 'Forgot your password?'],
+    ['ForgotPassword', undefined, 'Forgot Your Password?'],
     ['ResetLinkSent', { email: 'a@b.c' }, 'Check Your Email'],
     ['CreateNewPassword', { token: 't' }, 'Create a New Password'],
     ['PasswordResetSuccess', undefined, 'Password Updated'],

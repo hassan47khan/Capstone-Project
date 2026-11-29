@@ -162,6 +162,7 @@ export function AnalyticsScreen() {
               navigation.navigate('CategoryDetail', {
                 slug: slugFor(row),
                 name: nameFor(row),
+                from: 'Analytics',
               })
             }
           />

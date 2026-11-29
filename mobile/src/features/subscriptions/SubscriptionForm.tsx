@@ -271,7 +271,7 @@ export function SubscriptionForm({
       />
 
       <TextField
-        label="Paid with (optional)"
+        label="Paid With (optional)"
         value={values.paymentLabel}
         onChangeText={(paymentLabel) =>
           onChange({ paymentLabel: paymentLabel.slice(0, LIMITS.paymentLabel) })
