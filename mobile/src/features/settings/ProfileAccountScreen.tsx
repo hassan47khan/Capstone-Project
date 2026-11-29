@@ -11,10 +11,14 @@
  *                    plain value, not a control (09 §6 MVP decision).
  *   Data             Clear cache, with its approximate size (see cache.ts).
  *
+ * The theme is saved to `UserSettings.theme` through PATCH /me/settings, and
+ * applied at launch by StoredTheme.tsx. The flip itself is local and instant —
+ * ThemeProvider state, not a round trip — and the save follows; if it fails
+ * the theme stays where the user put it for this run and says so, because
+ * yanking the whole app back to the old scheme would be a worse answer to a
+ * failed write than letting it ride until the next launch.
+ *
  * Not yet
- *   - The theme isn't saved: it lasts until the app restarts. The server keeps
- *     it in UserSettings.theme, but nothing can read or write that until
- *     /me/settings exists.
  *   - Haptic feedback: nothing in the app vibrates yet, and a toggle that does
  *     nothing is worse than no toggle (09 §6).
  *   - Export, change password and delete account: no endpoints yet.
@@ -25,7 +29,7 @@
  * and Clear cache don't need it.
  */
 import { useNavigation } from '@react-navigation/native';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pressable, Text, View } from 'react-native';
 
 import { meApi } from '@/api/endpoints';
@@ -65,6 +69,7 @@ export const PROFILE_COPY = {
   english: 'English',
   clearCache: 'Clear cache',
   clearHint: "Removes saved data and reloads what's open.",
+  themeSaveFailed: "Couldn't save the theme. It will reset next time you open the app.",
   clearOffline: 'Connect to the internet to clear the cache.',
   cleared: 'Cache cleared',
   loadingProfile: 'Loading profile',
@@ -85,11 +90,29 @@ export function ProfileAccountScreen() {
   const navigation = useNavigation();
   const styles = useStyles();
   const { preference, setPreference } = useTheme();
+  const queryClient = useQueryClient();
+  const toast = useToast();
 
   const profile = useQuery({
     queryKey: queryKeys.session.profile(),
     queryFn: meApi.getProfile,
   });
+
+  const saveTheme = useMutation({
+    mutationFn: (theme: ThemePreference) => meApi.updateSettings({ theme }),
+    onSuccess: (saved) => queryClient.setQueryData(queryKeys.settings.detail(), saved),
+    // The theme stays where the user put it; only the saving failed.
+    onError: () => toast.show(PROFILE_COPY.themeSaveFailed, 'neutral'),
+  });
+
+  /**
+   * Flip now, save after. The control must not wait on the network — 09 §8's
+   * optimistic update — and the local preference is what the app renders from.
+   */
+  const onChangeTheme = (next: ThemePreference) => {
+    setPreference(next);
+    saveTheme.mutate(next);
+  };
 
   return (
     <Screen edges={['top', 'bottom']} testID="profile-account-screen">
@@ -119,7 +142,7 @@ export function ProfileAccountScreen() {
               label={PROFILE_COPY.theme}
               options={THEME_OPTIONS}
               value={preference}
-              onChange={setPreference}
+              onChange={onChangeTheme}
               testID="profile-theme"
             />
           </View>

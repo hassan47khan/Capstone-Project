@@ -51,6 +51,7 @@ import {
 } from './notificationFixtures';
 import {
   contractHomeFor,
+  summaryIn,
   insightFor,
   spendFor,
   upcomingMonthFor,
@@ -79,6 +80,9 @@ import {
   MOCK_PASSWORD,
   mockAccounts,
   mockCurrencies,
+  MOCK_RATES_PROVIDER,
+  MOCK_TIME_ZONE_REGIONS,
+  mockTimeZones,
   mockNotificationPreferences,
 } from './fixtures';
 
@@ -432,14 +436,20 @@ export const routes: Route[] = [
       // rejects it rather than trusting the client to have filtered the list.
       if (patch.currency) {
         const option = mockCurrencies.find((c) => c.code === patch.currency);
-        if (!option || !option.rate_available) {
+        if (!option) {
           return fail(
             400,
-            'validation_error',
-            'That currency is not available right now.',
-            {
-              currency: ['No exchange rate is available for this currency.'],
-            },
+            'currency_unsupported',
+            `SubTrak does not support ${patch.currency} as a display currency.`,
+            { currency: ['Choose a currency from the list.'] },
+          );
+        }
+        if (!option.rate_available) {
+          return fail(
+            400,
+            'rate_unavailable',
+            `No exchange rate for ${patch.currency} yet. Try again later.`,
+            { currency: ['No exchange rate available.'] },
           );
         }
       }
@@ -490,8 +500,18 @@ export const routes: Route[] = [
 
   {
     method: 'GET',
+    pattern: '/timezones',
+    handler: protectedRoute(() =>
+      ok({ regions: MOCK_TIME_ZONE_REGIONS, results: mockTimeZones }),
+    ),
+  },
+
+  {
+    method: 'GET',
     pattern: '/currencies',
-    handler: protectedRoute(() => ok({ results: mockCurrencies })),
+    handler: protectedRoute(() =>
+      ok({ provider: MOCK_RATES_PROVIDER, results: mockCurrencies }),
+    ),
   },
 
   // --- Epic C: Dashboard and Expense Tracking ------------------------------
@@ -524,8 +544,14 @@ export const routes: Route[] = [
   {
     method: 'GET',
     pattern: '/analytics/summary',
-    handler: protectedRoute((_request, account) =>
-      ok(contractHomeFor(account.profile.email).summary),
+    // `currency` previews the totals in another display currency without
+    // saving it (09 §3); without it, the saved one is used.
+    handler: protectedRoute((request, account) =>
+      ok(
+        request.query.currency
+          ? summaryIn(account.profile.email, String(request.query.currency))
+          : contractHomeFor(account.profile.email).summary,
+      ),
     ),
   },
 

@@ -11,7 +11,7 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 import { queryKeys } from '@/api/queryKeys';
 import { SessionProvider } from '@/session/SessionContext';
 import { tokenStore } from '@/session/tokenStore';
-import { MOCK_EMAILS, mockProfiles } from '@/test/fixtures';
+import { MOCK_EMAILS, mockProfiles, mockSettings } from '@/test/fixtures';
 import { createTestQueryClient, renderWithProviders } from '@/test/render';
 import { server } from '@/test/server';
 import { darkColors, lightColors } from '@/theme';
@@ -289,6 +289,42 @@ describe('App theme', () => {
 
     expect(selectedTheme()).toEqual(['light']);
     expect(colorOf('profile-name')).toBe(lightColors.text);
+  });
+
+  it('saves the choice to the server, so it survives a restart (09 §11)', async () => {
+    const saved: Record<string, unknown>[] = [];
+    server.use(
+      http.patch('*/me/settings', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        saved.push(body);
+        return HttpResponse.json({ ...mockSettings, ...body });
+      }),
+    );
+    await renderProfile();
+
+    await fireEvent.press(screen.getByTestId('profile-theme-dark'));
+
+    await waitFor(() => expect(saved).toEqual([{ theme: 'dark' }]));
+  });
+
+  it('a failed save leaves the theme where the user put it, and says so', async () => {
+    // Yanking the whole app back to the old scheme would be a worse answer to
+    // a failed write than letting it ride until the next launch.
+    server.use(
+      http.patch('*/me/settings', () =>
+        HttpResponse.json(
+          { error: { code: 'server_error', message: 'Down.' } },
+          { status: 503 },
+        ),
+      ),
+    );
+    await renderProfile();
+
+    await fireEvent.press(screen.getByTestId('profile-theme-dark'));
+
+    expect(await screen.findByText(PROFILE_COPY.themeSaveFailed)).toBeOnTheScreen();
+    expect(selectedTheme()).toEqual(['dark']);
+    expect(colorOf('profile-name')).toBe(darkColors.text);
   });
 
   it('System follows the phone (light here)', async () => {

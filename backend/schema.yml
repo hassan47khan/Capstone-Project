@@ -133,7 +133,15 @@ paths:
       description: |-
         Monthly and annual totals and the category breakdown. The one source for
         Home's donut and Analytics' bars (08 §3).
+
+        `currency` previews the same totals in another display currency without
+        saving it (09 §3). 400 `currency_unsupported` or `rate_unavailable`.
       parameters:
+      - in: query
+        name: currency
+        schema:
+          type: string
+          minLength: 1
       - in: query
         name: period
         schema:
@@ -650,6 +658,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Conflicts with the current state.
+  /api/v1/currencies:
+    get:
+      operationId: currencies_list
+      description: Every supported display currency, with the date of the rate in
+        use.
+      tags:
+      - me
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrencyList'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Missing, expired or invalid token.
   /api/v1/devices:
     post:
       operationId: devices_register
@@ -1627,6 +1657,70 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Missing, expired or invalid token.
+  /api/v1/me/settings:
+    get:
+      operationId: me_settings_retrieve
+      description: The caller's display settings (handoff 09 §1, §6).
+      tags:
+      - me
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSettings'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Missing, expired or invalid token.
+    patch:
+      operationId: me_settings_update
+      description: |-
+        Change one or more display settings.
+
+        400 `currency_unsupported`: not a currency SubTrak offers.
+        400 `rate_unavailable`: supported, but no exchange rate is stored, so
+        totals could not be converted (09 §7 keeps this off the client's guess).
+        400 `timezone_invalid`: not an IANA zone name.
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUserSettingsUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedUserSettingsUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedUserSettingsUpdateRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSettings'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Validation failed; `error.fields` names each problem.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Missing, expired or invalid token.
   /api/v1/notifications:
     get:
       operationId: notifications_list
@@ -2248,6 +2342,27 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Not found, or not yours.
+  /api/v1/timezones:
+    get:
+      operationId: timezones_list
+      description: Every offered zone, grouped by region, with its current offset.
+      tags:
+      - me
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeZoneList'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Missing, expired or invalid token.
   /api/v1/trials:
     get:
       operationId: trials_list
@@ -2485,6 +2600,47 @@ components:
           description: Keep Resend disabled for this long, with a visible countdown.
       required:
       - cooldown_seconds
+    CurrencyList:
+      type: object
+      properties:
+        provider:
+          type: string
+          description: Named in the picker footer (09 §2).
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CurrencyOption'
+      required:
+      - provider
+      - results
+    CurrencyOption:
+      type: object
+      description: One row of SelectCurrency (09 §2). Matches `CurrencyOption` in
+        types.ts.
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        symbol:
+          type: string
+        rate_available:
+          type: boolean
+          description: False when no rate is stored; the row is listed but cannot
+            be chosen.
+        rate_as_of:
+          type:
+          - string
+          - 'null'
+          format: date
+          description: Date of the rate in use. Null for the base currency and when
+            none is stored.
+      required:
+      - code
+      - name
+      - rate_as_of
+      - rate_available
+      - symbol
     CustomCycleUnitEnum:
       enum:
       - days
@@ -2497,6 +2653,18 @@ components:
         * `weeks` - weeks
         * `months` - months
         * `years` - years
+    DateFormatEnum:
+      enum:
+      - MMM d, yyyy
+      - MM/DD/YYYY
+      - DD/MM/YYYY
+      - YYYY-MM-DD
+      type: string
+      description: |-
+        * `MMM d, yyyy` - MMM d, yyyy
+        * `MM/DD/YYYY` - MM/DD/YYYY
+        * `DD/MM/YYYY` - DD/MM/YYYY
+        * `YYYY-MM-DD` - YYYY-MM-DD
     Device:
       type: object
       properties:
@@ -3613,6 +3781,22 @@ components:
           default: false
           description: Hide the name from the rest of your family. It still counts
             in the family total.
+    PatchedUserSettingsUpdateRequest:
+      type: object
+      description: 'PATCH /me/settings. Every field optional: the screen saves one
+        row at a time.'
+      properties:
+        currency:
+          type: string
+          minLength: 1
+        timezone:
+          type:
+          - string
+          - 'null'
+        date_format:
+          $ref: '#/components/schemas/DateFormatEnum'
+        theme:
+          $ref: '#/components/schemas/ThemeEnum'
     PaymentStatusEnum:
       enum:
       - paid
@@ -4468,6 +4652,56 @@ components:
       - rates_as_of
       - trial_count
       - unconverted_count
+    ThemeEnum:
+      enum:
+      - light
+      - dark
+      - system
+      type: string
+      description: |-
+        * `light` - Light
+        * `dark` - Dark
+        * `system` - System
+    TimeZoneList:
+      type: object
+      properties:
+        regions:
+          type: array
+          items:
+            type: string
+          description: Group headings, in display order.
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeZoneOption'
+      required:
+      - regions
+      - results
+    TimeZoneOption:
+      type: object
+      description: One row of SelectTimeZone (09 §4).
+      properties:
+        name:
+          type: string
+          description: IANA name, e.g. "America/New_York".
+        city:
+          type: string
+          description: 'The last segment, spaced: "New York".'
+        region:
+          type: string
+          description: The group heading this row sits under.
+        abbreviation:
+          type: string
+          description: Whatever is in force now, e.g. "EDT" in summer, "EST" in winter.
+        utc_offset_minutes:
+          type: integer
+          description: Offset in force now. Add to UTC to get the zone's wall clock.
+      required:
+      - abbreviation
+      - city
+      - name
+      - region
+      - utc_offset_minutes
     TokenPair:
       type: object
       properties:
@@ -4763,6 +4997,37 @@ components:
       - has_completed_first_run
       - id
       - name
+    UserSettings:
+      type: object
+      description: |-
+        The caller's display settings. Matches `UserSettings` in
+        mobile/src/api/types.ts, plus 09's Date Format and App theme.
+      properties:
+        currency:
+          type: string
+          description: Display currency; billing currencies are per row.
+        timezone:
+          type:
+          - string
+          - 'null'
+          readOnly: true
+          description: IANA name, e.g. "America/New_York". Null until the user picks
+            one.
+        timezone_set:
+          type: boolean
+          readOnly: true
+          description: False while the server is treating the user as UTC (spec section
+            8).
+        date_format:
+          $ref: '#/components/schemas/DateFormatEnum'
+        theme:
+          $ref: '#/components/schemas/ThemeEnum'
+      required:
+      - currency
+      - date_format
+      - theme
+      - timezone
+      - timezone_set
     You:
       type: object
       description: What the caller may do, with their role applied (a viewer may do

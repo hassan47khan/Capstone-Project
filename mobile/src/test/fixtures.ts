@@ -32,6 +32,7 @@ import type {
   Dashboard,
   NotificationPreferences,
   Subscription,
+  TimeZoneOption,
   UserProfile,
   UserSettings,
 } from '@/api/types';
@@ -86,6 +87,8 @@ export const mockSettings: UserSettings = {
   currency: 'USD',
   timezone: 'America/New_York',
   timezone_set: true,
+  date_format: 'MMM d, yyyy',
+  theme: 'system',
 };
 
 /** Sam has never opened Settings, so no zone is set — drives the "not set" state. */
@@ -93,7 +96,64 @@ export const mockSettingsNoTimezone: UserSettings = {
   currency: 'USD',
   timezone: null,
   timezone_set: false,
+  date_format: 'MMM d, yyyy',
+  theme: 'system',
 };
+
+/**
+ * The zone picker's rows (09 §4). A handful, not the server's 477: enough to
+ * cover three regions, both DST states and the "same offset, different city"
+ * case the search has to tell apart. Offsets are the real ones for
+ * 2026-10-01, the day every fixture is written for.
+ */
+export const mockTimeZones: TimeZoneOption[] = [
+  {
+    name: 'America/Los_Angeles',
+    city: 'Los Angeles',
+    region: 'Americas',
+    abbreviation: 'PDT',
+    utc_offset_minutes: -420,
+  },
+  {
+    name: 'America/New_York',
+    city: 'New York',
+    region: 'Americas',
+    abbreviation: 'EDT',
+    utc_offset_minutes: -240,
+  },
+  {
+    name: 'America/Toronto',
+    city: 'Toronto',
+    region: 'Americas',
+    abbreviation: 'EDT',
+    utc_offset_minutes: -240,
+  },
+  {
+    name: 'Europe/London',
+    city: 'London',
+    region: 'Europe',
+    abbreviation: 'BST',
+    utc_offset_minutes: 60,
+  },
+  {
+    name: 'Europe/Berlin',
+    city: 'Berlin',
+    region: 'Europe',
+    abbreviation: 'CEST',
+    utc_offset_minutes: 120,
+  },
+  {
+    name: 'Asia/Tokyo',
+    city: 'Tokyo',
+    region: 'Asia',
+    abbreviation: 'JST',
+    utc_offset_minutes: 540,
+  },
+  { name: 'UTC', city: 'UTC', region: 'UTC', abbreviation: 'UTC', utc_offset_minutes: 0 },
+];
+
+/** The headings, in the order the picker shows them. */
+export const MOCK_TIME_ZONE_REGIONS = ['Americas', 'Europe', 'Asia', 'UTC'];
 
 export const mockNotificationPreferences: NotificationPreferences = {
   trial_reminders: true,
@@ -108,10 +168,14 @@ export const mockNotificationPreferences: NotificationPreferences = {
 
 const RATES_AS_OF = '2026-09-30';
 
+/** Who the rates come from. The picker footer names it (09 §2); the real
+ * server sends `fx.RATES_PROVIDER`. */
+export const MOCK_RATES_PROVIDER = 'Frankfurter';
+
 /**
- * The picker list. ARS deliberately has no stored rate: US-4 says such a currency
- * is not offered as a display currency, so the UI must filter it out rather than
- * showing a option that cannot work.
+ * The picker list. ARS deliberately has no stored rate: it is listed with its
+ * row disabled (09 §2) rather than hidden, so a user hunting for it learns why
+ * it cannot be chosen instead of finding nothing.
  */
 export const mockCurrencies: CurrencyOption[] = [
   {

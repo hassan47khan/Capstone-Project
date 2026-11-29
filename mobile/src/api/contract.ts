@@ -44,6 +44,17 @@ export type ContractTokenPair = Schemas['TokenPair'];
 export type ContractUserProfile = Schemas['UserProfile'];
 export type PatchedProfileUpdateRequest = Schemas['PatchedProfileUpdateRequest'];
 
+// --- Display settings (09 §1–§3, §6) -----------------------------------------
+export type ContractUserSettings = Schemas['UserSettings'];
+export type PatchedUserSettingsUpdateRequest =
+  Schemas['PatchedUserSettingsUpdateRequest'];
+export type ContractCurrencyOption = Schemas['CurrencyOption'];
+export type ContractCurrencyList = Schemas['CurrencyList'];
+export type ContractDateFormat = Schemas['DateFormatEnum'];
+export type ContractTheme = Schemas['ThemeEnum'];
+export type ContractTimeZoneOption = Schemas['TimeZoneOption'];
+export type ContractTimeZoneList = Schemas['TimeZoneList'];
+
 // --- Subscriptions -----------------------------------------------------------
 export type ContractSubscription = Schemas['Subscription'];
 export type SubscriptionDetail = Schemas['SubscriptionDetail'];

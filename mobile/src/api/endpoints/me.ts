@@ -12,11 +12,12 @@
 import type { PatchedProfileUpdateRequest } from '../contract';
 import { request } from '../client';
 import type {
-  CurrencyOption,
+  CurrencyList,
+  TimeZoneList,
   NotificationPreferences,
-  Paginated,
   UserProfile,
   UserSettings,
+  UserSettingsUpdate,
 } from '../types';
 
 /** The signed-in user's profile. */
@@ -35,7 +36,7 @@ export function updateProfile(body: PatchedProfileUpdateRequest): Promise<UserPr
   return request<UserProfile>('/me', { method: 'PATCH', body });
 }
 
-/** Display currency and time zone (US-4, US-5). */
+/** Display currency, time zone, date format and theme (US-4, US-5; 09 §1, §6). */
 export function getSettings(): Promise<UserSettings> {
   return request<UserSettings>('/me/settings');
 }
@@ -48,10 +49,12 @@ export function getSettings(): Promise<UserSettings> {
  * subscription list too: currency re-converts every total, and the time zone
  * moves every reminder.
  *
- * A currency with no stored exchange rate is rejected with a 400 (US-4). The
- * picker already filters those out, but the server does not rely on that.
+ * A currency with no stored exchange rate is rejected with 400
+ * `rate_unavailable`, and one SubTrak does not offer with
+ * `currency_unsupported` (US-4). The picker disables those rows already, but
+ * the server does not rely on that.
  */
-export function updateSettings(body: Partial<UserSettings>): Promise<UserSettings> {
+export function updateSettings(body: UserSettingsUpdate): Promise<UserSettings> {
   return request<UserSettings>('/me/settings', { method: 'PATCH', body });
 }
 
@@ -77,12 +80,28 @@ export function updateNotificationPreferences(
 }
 
 /**
- * Currencies for the picker (US-4).
+ * Currencies for the picker, and the rate provider its footer names (US-4,
+ * 09 §2).
  *
  * The response includes currencies WITHOUT a stored rate, flagged
- * `rate_available: false`. The picker must filter those out rather than offering
- * a choice that cannot be honoured — see the Currency screen.
+ * `rate_available: false`. The picker lists those and disables them rather than
+ * hiding a currency the user may be looking for — see the Currency screen.
+ *
+ * The whole body is returned, not just `results`: the footer has to state one
+ * claim about rates ("from {provider}, updated daily"), and the provider is
+ * the server's to name, not a string to hardcode in a screen.
  */
-export function listCurrencies(): Promise<CurrencyOption[]> {
-  return request<Paginated<CurrencyOption>>('/currencies').then((page) => page.results);
+export function listCurrencies(): Promise<CurrencyList> {
+  return request<CurrencyList>('/currencies');
+}
+
+/**
+ * Time zones for the picker, grouped by region (US-5, 09 §4).
+ *
+ * Each row carries the offset in force when the server answered, which is what
+ * lets the picker tick a live local clock without `Intl`. Refetch rather than
+ * persist: the offsets age across a DST change.
+ */
+export function listTimeZones(): Promise<TimeZoneList> {
+  return request<TimeZoneList>('/timezones');
 }

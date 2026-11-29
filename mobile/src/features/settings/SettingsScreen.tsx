@@ -2,7 +2,7 @@
  * Settings tab root (handoff 09 §1; US-4, US-5). Figma `3:1778`.
  *
  * Groups (09 §1)
- *   Display        Currency ("USD ($)"), Time Zone
+ *   Display        Currency ("USD ($)"), Time Zone, Date Format
  *   Notifications  one row into Notification Rules: no inline toggles
  *   Account        Profile ({display name}), Sign Out (confirm sheet)
  *   Connections    Shared plans, Connected email (11 §2.3, §2.6; Rafi's screens),
@@ -11,28 +11,45 @@
  *
  * The "Regular User Account" subtitle is gone (09 §1): it leaked a role name.
  *
- * Values come from what Home already loads, so this adds no requests: the
- * display currency from GET /analytics/summary, the name from GET /me. Until
- * they load, or if they fail, the rows still work and just show no value.
- * Sign out must never sit behind a loading or error screen.
+ * The three Display values come from GET /me/settings — the setting itself,
+ * not a figure derived from it, so the rows are right even when analytics
+ * fails. The name comes from GET /me, the same query Home uses. Until they
+ * load, or if they fail, the rows still work and just show no value: sign out
+ * must never sit behind a loading or error screen.
  *
- * Not yet (no endpoint): the time zone value, Date Format (needs /me/settings),
- * Export Data (needs an export endpoint), and Help & Support (no link chosen).
+ * Date Format saves inline (09 §1's "inline picker"), like a Notification
+ * Rules row, because there is nothing to confirm and nothing to convert. The
+ * other two open their own screens, Currency via a confirm sheet (09 §3).
+ *
+ * Not yet (no endpoint): Export Data (needs an export endpoint) and
+ * Help & Support (no link chosen).
  *
  * The title is Header's 20pt, not 09's display.md: 03 §4 normalizes every header
  * to 20, measured on the Settings frames.
  */
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 
-import { analyticsApi, meApi } from '@/api/endpoints';
+import { meApi } from '@/api/endpoints';
 import { currencySymbol } from '@/api/format';
 import { queryKeys } from '@/api/queryKeys';
-import { ConfirmSheet, GroupedList, Header, Screen, SettingsRow } from '@/components';
+import { DATE_FORMATS, type DateFormat } from '@/api/types';
+import { Check } from 'lucide-react-native';
+import {
+  BottomSheet,
+  ConfirmSheet,
+  GroupedList,
+  Header,
+  Screen,
+  SettingsRow,
+  useToast,
+} from '@/components';
 import type { SettingsStackParamList } from '@/navigation/types';
 import { useSession } from '@/session/SessionContext';
+import { makeStyles, sizes, spacing, useTheme } from '@/theme';
 
 export const SETTINGS_COPY = {
   title: 'Settings',
@@ -43,6 +60,9 @@ export const SETTINGS_COPY = {
   developer: 'Developer',
   currency: 'Currency',
   timeZone: 'Time Zone',
+  dateFormat: 'Date Format',
+  timeZoneNotSet: 'Not set',
+  saveFailed: "Couldn't save. Try again.",
   notificationRules: 'Notifications',
   profile: 'Profile',
   signOut: 'Sign Out',
@@ -60,21 +80,63 @@ export function currencyValue(code: string): string {
   return `${code} (${currencySymbol(code)})`;
 }
 
+/**
+ * "America/New_York" -> "New York". The row has no space for the region, and
+ * the picker shows the full name beside each city.
+ */
+export function timeZoneValue(name: string | null): string | undefined {
+  return name ? name.split('/').pop()?.replace(/_/g, ' ') : undefined;
+}
+
+/**
+ * The pattern as a worked example: "MMM d, yyyy" is shown as "Oct 3, 2026".
+ * A pattern on its own asks the user to parse it; a date does not.
+ */
+export function dateFormatValue(pattern: DateFormat): string {
+  const sample = {
+    year: '2026',
+    month: '10',
+    day: '03',
+    monthName: 'Oct',
+    dayPlain: '3',
+  };
+  switch (pattern) {
+    case 'MM/DD/YYYY':
+      return `${sample.month}/${sample.day}/${sample.year}`;
+    case 'DD/MM/YYYY':
+      return `${sample.day}/${sample.month}/${sample.year}`;
+    case 'YYYY-MM-DD':
+      return `${sample.year}-${sample.month}-${sample.day}`;
+    default:
+      return `${sample.monthName} ${sample.dayPlain}, ${sample.year}`;
+  }
+}
+
 export function SettingsScreen() {
   const navigation = useNavigation();
   /** Pushes within the Settings tab, so the tab bar stays (11 §2.3, §2.6). */
   const stack = useNavigation<NativeStackNavigationProp<SettingsStackParamList>>();
   const { signOut } = useSession();
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [formatOpen, setFormatOpen] = useState(false);
 
-  // The same queries as Home, so these are usually cached already.
+  // The same query as Home, so this is usually cached already.
   const profile = useQuery({
     queryKey: queryKeys.session.profile(),
     queryFn: meApi.getProfile,
   });
-  const summary = useQuery({
-    queryKey: queryKeys.analytics.summary(),
-    queryFn: analyticsApi.getSummary,
+  const settings = useQuery({
+    queryKey: queryKeys.settings.detail(),
+    queryFn: meApi.getSettings,
+  });
+
+  // Only the date format saves from this screen; the other two have their own.
+  const saveFormat = useMutation({
+    mutationFn: (date_format: DateFormat) => meApi.updateSettings({ date_format }),
+    onSuccess: (saved) => queryClient.setQueryData(queryKeys.settings.detail(), saved),
+    onError: () => toast.show(SETTINGS_COPY.saveFailed, 'neutral'),
   });
 
   /** The Settings modals, opened over the tabs (03 §1). */
@@ -87,7 +149,7 @@ export function SettingsScreen() {
       | 'DevGallery',
   ) => navigation.navigate('App', { screen });
 
-  const currency = summary.data?.display_currency;
+  const currency = settings.data?.currency;
   // The display name, or the email for an account that never set one.
   const who = profile.data?.name || profile.data?.email;
 
@@ -104,8 +166,19 @@ export function SettingsScreen() {
         />
         <SettingsRow
           label={SETTINGS_COPY.timeZone}
+          value={
+            settings.data
+              ? (timeZoneValue(settings.data.timezone) ?? SETTINGS_COPY.timeZoneNotSet)
+              : undefined
+          }
           onPress={() => open('SelectTimeZone')}
           testID="settings-timezone"
+        />
+        <SettingsRow
+          label={SETTINGS_COPY.dateFormat}
+          value={settings.data ? dateFormatValue(settings.data.date_format) : undefined}
+          onPress={() => setFormatOpen(true)}
+          testID="settings-date-format"
         />
       </GroupedList>
 
@@ -161,6 +234,18 @@ export function SettingsScreen() {
         </GroupedList>
       ) : null}
 
+      {settings.data ? (
+        <DateFormatSheet
+          visible={formatOpen}
+          value={settings.data.date_format}
+          onChoose={(pattern) => {
+            setFormatOpen(false);
+            if (pattern !== settings.data?.date_format) saveFormat.mutate(pattern);
+          }}
+          onClose={() => setFormatOpen(false)}
+        />
+      ) : null}
+
       <ConfirmSheet
         visible={confirmSignOut}
         title={SETTINGS_COPY.signOutTitle}
@@ -178,3 +263,77 @@ export function SettingsScreen() {
     </Screen>
   );
 }
+
+interface DateFormatSheetProps {
+  visible: boolean;
+  value: DateFormat;
+  onChoose: (pattern: DateFormat) => void;
+  onClose: () => void;
+}
+
+/**
+ * 09 §1's inline picker for Date Format.
+ *
+ * Each option is labelled with the same date rendered that way, so the choice
+ * is made by recognition rather than by reading a pattern.
+ */
+function DateFormatSheet({ visible, value, onChoose, onClose }: DateFormatSheetProps) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  return (
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      title={SETTINGS_COPY.dateFormat}
+      testID="settings-date-format-sheet"
+    >
+      <View>
+        {DATE_FORMATS.map((pattern) => {
+          const selected = pattern === value;
+          const label = dateFormatValue(pattern);
+          return (
+            <Pressable
+              key={pattern}
+              onPress={() => onChoose(pattern)}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityState={{ selected }}
+              style={({ pressed }) => [styles.option, pressed && styles.optionPressed]}
+              testID={`settings-date-format-${pattern}`}
+            >
+              <Text style={styles.optionLabel}>{label}</Text>
+              {selected ? (
+                <Check
+                  size={sizes.iconCheck}
+                  color={colors.accent}
+                  strokeWidth={2}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                />
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </BottomSheet>
+  );
+}
+
+const useStyles = makeStyles(({ colors, typography }) => ({
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: sizes.minTouch,
+    paddingVertical: spacing.sm,
+    gap: spacing.md,
+    borderBottomWidth: sizes.hairline,
+    borderBottomColor: colors.border,
+  },
+  optionPressed: {
+    backgroundColor: colors.surface2,
+  },
+  optionLabel: {
+    ...typography.bodyLg,
+    flex: 1,
+  },
+}));

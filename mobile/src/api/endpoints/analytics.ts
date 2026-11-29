@@ -19,6 +19,20 @@ export function getSummary(): Promise<AnalyticsSummary> {
   });
 }
 
+/**
+ * The same totals converted to `currency` instead of the saved display one,
+ * for ConfirmCurrencyChange's before/after card (09 §3).
+ *
+ * Read-only: nothing is saved, so backing out of the sheet leaves the display
+ * currency alone. 400 `currency_unsupported` or `rate_unavailable` if the
+ * server cannot convert — the same checks that guard the save itself.
+ */
+export function getSummaryIn(currency: string): Promise<AnalyticsSummary> {
+  return request<AnalyticsSummary>('/analytics/summary', {
+    query: { period: 'current_month', currency },
+  });
+}
+
 /** Monthly recurring spend per month, ending with this one. Home asks for 2. */
 export function getSpendOverTime(months: number): Promise<SpendOverTime> {
   return request<SpendOverTime>('/analytics/spend-over-time', { query: { months } });

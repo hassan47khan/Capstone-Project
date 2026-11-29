@@ -44,6 +44,12 @@ export const queryKeys = {
     list: () => [...queryKeys.currencies.all, 'list'] as const,
   },
 
+  /** Epic B — the time zone picker list (09 §4). */
+  timeZones: {
+    all: ['timezones'] as const,
+    list: () => [...queryKeys.timeZones.all, 'list'] as const,
+  },
+
   /** Epic C — the Home screen. */
   dashboard: {
     all: ['dashboard'] as const,
@@ -67,6 +73,13 @@ export const queryKeys = {
   analytics: {
     all: ['analytics'] as const,
     summary: () => [...queryKeys.analytics.all, 'summary'] as const,
+    /**
+     * The totals previewed in another display currency (09 §3). Keyed by the
+     * currency so the confirm sheet never reads Home's cached figures, and so
+     * two previews in a row do not share one entry.
+     */
+    summaryIn: (currency: string) =>
+      [...queryKeys.analytics.all, 'summary', 'in', currency] as const,
     /** The other contract endpoints (04 §5) Home reads; see endpoints/analytics.ts. */
     spendOverTime: (months: number) =>
       [...queryKeys.analytics.all, 'spend-over-time', months] as const,

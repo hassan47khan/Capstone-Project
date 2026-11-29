@@ -20,7 +20,7 @@ from core.clock import today_for
 from core.contract import ApiError, errors, not_found
 from family.permissions import require_add, require_edit
 
-from . import analytics, charges, idempotency, operations, presenters
+from . import analytics, charges, fx, idempotency, operations, presenters
 from .models import Category, Subscription
 from .serializers import (
     STATUSES,
@@ -63,8 +63,14 @@ def input_context(request, sub: Subscription | None = None) -> dict:
     return context
 
 
-def context(request) -> presenters.Context:
-    return presenters.Context.for_user(request.user, today=today_for(request.user))
+def context(request, *, currency: str | None = None) -> presenters.Context:
+    """Everything one user's figures depend on. `currency` overrides the saved
+    display currency for a preview only (09 §3); it is never stored."""
+    return presenters.Context.for_user(
+        request.user,
+        today=today_for(request.user),
+        currency=fx.check_display_currency(currency) if currency else None,
+    )
 
 
 def owned(request, subscription_id: str, *, include_deleted=False) -> Subscription:
@@ -277,6 +283,11 @@ class HistoryView(APIView):
 
 class SummaryQuery(serializers.Serializer):
     period = serializers.ChoiceField(choices=["current_month"], default="current_month")
+    # Preview the totals in another currency without saving it, for
+    # ConfirmCurrencyChange's before/after card (09 §3). Read-only: it changes
+    # nothing, and the saved display currency is still what every other
+    # endpoint answers in.
+    currency = serializers.CharField(required=False)
 
 
 class SummaryView(APIView):
@@ -288,9 +299,14 @@ class SummaryView(APIView):
     )
     def get(self, request):
         """Monthly and annual totals and the category breakdown. The one source for
-        Home's donut and Analytics' bars (08 §3)."""
+        Home's donut and Analytics' bars (08 §3).
+
+        `currency` previews the same totals in another display currency without
+        saving it (09 §3). 400 `currency_unsupported` or `rate_unavailable`.
+        """
         params = query(SummaryQuery, request)
-        result = analytics.summary(request.user, context(request), params["period"])
+        ctx = context(request, currency=params.get("currency"))
+        result = analytics.summary(request.user, ctx, params["period"])
         return Response(SummarySerializer(result).data)
 
 

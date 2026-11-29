@@ -27,6 +27,7 @@ from decimal import Decimal
 
 import httpx
 
+from core.contract import ApiError
 from core.http import build_client
 
 from .models import FxRate
@@ -35,6 +36,10 @@ from .services import money
 logger = logging.getLogger(__name__)
 
 RATES_URL = "https://api.frankfurter.dev/v2/rates"
+# Named in SelectCurrency's footer (09 §2), which states one claim about rates:
+# "Converted using exchange rates from {provider}, updated daily." The daily
+# part is the Celery beat schedule in subscriptions/tasks.py.
+RATES_PROVIDER = "Frankfurter"
 # Spec section 12's budget for one fetch. The 3 retries are Celery's, spread
 # across the day (subscriptions/tasks.py), because a rate source that is down
 # now is usually down for a while and the old rates stay usable meanwhile.
@@ -61,6 +66,53 @@ SUPPORTED_CURRENCIES = (
     "BRL",
     "MXN",
 )
+
+# The name and symbol each supported currency is listed with in SelectCurrency
+# (09 §2: "code + name"). Server-side so one table feeds the picker, and so a
+# currency added above fails loudly here rather than showing a bare code. The
+# client has its own symbol table for formatting amounts (format.ts); this one
+# is for naming the currency itself.
+CURRENCY_NAMES: dict[str, tuple[str, str]] = {
+    "USD": ("US Dollar", "$"),
+    "EUR": ("Euro", "€"),
+    "GBP": ("British Pound", "£"),
+    "JPY": ("Japanese Yen", "¥"),
+    "CAD": ("Canadian Dollar", "CA$"),
+    "AUD": ("Australian Dollar", "A$"),
+    "CHF": ("Swiss Franc", "CHF"),
+    "CNY": ("Chinese Yuan", "CN¥"),
+    "INR": ("Indian Rupee", "₹"),
+    "BRL": ("Brazilian Real", "R$"),
+    "MXN": ("Mexican Peso", "MX$"),
+}
+
+
+def check_display_currency(code: str) -> str:
+    """A supported currency that can actually be converted to right now.
+
+    One validator for both callers — `PATCH /me/settings` and the
+    `?currency=` preview on `GET /analytics/summary` — so a currency the
+    picker offers and a currency a total can be shown in never drift apart.
+    "Supported" and "has a rate stored" are separate failures: the first is a
+    product decision, the second is temporary, so they get different codes and
+    different messages (09 §7).
+    """
+    code = code.strip().upper()
+    if code not in SUPPORTED_CURRENCIES:
+        raise ApiError(
+            400,
+            "currency_unsupported",
+            f"SubTrak does not support {code} as a display currency.",
+            fields={"currency": ["Choose a currency from the list."]},
+        )
+    if code != BASE and not FxRate.objects.filter(currency=code).exists():
+        raise ApiError(
+            400,
+            "rate_unavailable",
+            f"No exchange rate for {code} yet. Try again later.",
+            fields={"currency": ["No exchange rate available."]},
+        )
+    return code
 
 
 @dataclass(frozen=True)

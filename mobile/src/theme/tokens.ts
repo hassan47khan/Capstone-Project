@@ -493,6 +493,11 @@ export const sizes = {
   barGap: 2,
   /** Category dot (02 §10). */
   dot: 8,
+  /**
+   * The leading currency-symbol column in SelectCurrency (09 §2), wide enough
+   * for "CHF" so every row's name starts on the same vertical line.
+   */
+  currencySymbol: 32,
   /** Icon sizes: tab and FAB icons, field chevrons, the select check, toasts. */
   icon: 20,
   iconSmall: 16,

@@ -27,10 +27,13 @@ class Context:
     marks: dict[str, dict]
 
     @classmethod
-    def for_user(cls, user, *, today: date) -> "Context":
+    def for_user(cls, user, *, today: date, currency: str | None = None) -> "Context":
+        """`currency` shows the same figures in another display currency without
+        saving it — ConfirmCurrencyChange's before/after card (09 §3). The
+        caller validates it; None means the user's saved setting."""
         return cls(
             today=today,
-            currency=settings_for(user).display_currency,
+            currency=currency or settings_for(user).display_currency,
             rates=operations.fx_rates(),
             marks=service_marks(),
         )
