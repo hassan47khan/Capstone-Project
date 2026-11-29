@@ -10,7 +10,8 @@ artefacts; anything here that contradicts them is out of date.
 
 ## Start here
 
-- [[Repo State]] — what exists today, per area
+- [[Repo State]] — what exists today on `main`, per area
+- [[In Flight]] — the open pull requests, and who is blocked on what
 - [[Sprint Map]] — epic → story → sprint, and where the board disagrees
 - [[Open Decisions]] — questions blocking Sprint 1, with owners
 
@@ -22,7 +23,7 @@ artefacts; anything here that contradicts them is out of date.
 | [[Backend CI]] | Backend / infra | merged and green (PR #70); `verify` and `backend-verify` are required checks |
 | [[Phase 0 — Mobile Scaffold]] | Frontend | done, merged |
 | Handoffs 01–03 (tokens, components, navigation) | Frontend | merged (#82, #83, #85); see [[Repo State]] |
-| [[Phase 1 — Epic A Screens]] | Frontend | not started; screens are still placeholders |
+| [[Phase 1 — Epic A Screens]] | Frontend | superseded — most screens are now real; see [[Repo State]] and the handoff DoD lists |
 
 ## Where Sprint 0 stands
 

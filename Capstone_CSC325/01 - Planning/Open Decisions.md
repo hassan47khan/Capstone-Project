@@ -1,7 +1,7 @@
 ---
 status: open
 owner: Hassan
-updated: 2026-10-22
+updated: 2026-11-29
 ---
 
 # Open Decisions
@@ -22,6 +22,8 @@ itself the first thing to fix.
 | Appearance source (2026-10-19) | The Figma file `kyUS7F8bg4x7GpcPEF4UDN` replaces the PDF prototype. |
 | Email provider (2026-10-25) | Resend, chosen by Hassan. Carries verify-email, password reset and the shared-plan "Remind" mail (`04 §5`, `11 §2.6`). The API key lives in the gitignored `backend/.env`, never in the repo. Not wired yet: `backend/` mail sending is slice 3 (Chris). Open sub-question: send from `onboarding@resend.dev` (own address only) or verify a domain before the demo. |
 | Hosted database (2026-10-25) | MongoDB Atlas cluster `subtrak` with an IP allowlist, set up by Hassan. Connection string is `MONGODB_URI` in `backend/.env`. Local dev and CI still use the Docker replica set. |
+| Settings endpoint path (2026-11-29) | `GET`/`PATCH /me/settings`, chosen by Hassan; `PATCH /me` stays profile-only. **Needs Chris's confirmation** as the `04` owner — see the [[Open Decisions#2026-11-29 Where display settings live|2026-11-29 decision record]]. |
+| Push transport (2026-11-29) | Expo Push Service, as the spec recommended. EAS project `@khanh047s-team/khanh047` and a Firebase project for `edu.csc325.subtrak` now exist, so US-13 is unblocked; no push has reached a real phone yet. |
 
 ## Still open
 
@@ -33,10 +35,12 @@ itself the first thing to fix.
 | Named real users for the Week 3 requirements work | Name three actual people matching the personas, schedule the questions | Product Owner | Sprint 0 |
 | Participant accounts vs guest link (US-15) | Require registration, as designed in section 6 | Product Owner | Sprint 1 |
 | Totals treatment — trials excluded, shared plans at full price with an "owed to you" line | Adopt as written in section 9 | Product Owner | Sprint 1 |
-| Account deletion and data export | Small epic in Sprint 5 | Product Owner | Sprint 2 planning |
+| Account deletion and data export | Small epic in Sprint 5 | Product Owner | **Sprint 2 planning — now overdue.** `09 §6` specifies all three (Export Data, Change password, Delete account with a typed double confirm) and none has an endpoint, so three DoD boxes cannot be ticked. Needed before any store release: Google Play requires in-app account deletion. Hassan's recommendation is to do it *after* the on-device verification pass, since nobody demos deleting their account. |
 | Push transport | Expo Push Service, Android-first for demos | Team | Sprint 0 |
 | LLM provider, model and daily cost cap | One vision-capable small model, per-user daily cap and a kill switch | Team | Sprint 2 |
 | Contract reminder window counted back from the notice deadline (US-18) | Confirm the literal reading in section 8 | Product Owner | Sprint 4 planning |
+| Is Family (`10`) cut? | `10` itself recommends cutting it and spending the time on `11 §2`, which is now built | Team | **Before Sprint 5.** Two screens (`§3.2` Family settings, `§3.7` Currency & billing) are all that is left of it. Everything else in `10` is built. |
+| Help & Support destination (`09 §1`) | — | Team | Before the demo. The row is specified but no link has been chosen, so it is not built. |
 
 ## Raised by the design review, not in the spec
 
@@ -136,3 +140,35 @@ Moved here from that day's session log, which is now local-only.
 ## Links
 
 [[Sprint Map]] · [[Repo State]] · spec section 15
+
+
+### 2026-11-29 Where display settings live
+
+From building `09`'s Display group and Profile's theme control
+([#215](https://github.com/hassan47khan/Capstone-Project/pull/215)).
+
+Before this, nothing a user chose in Settings survived a restart: `PATCH /me`
+accepted only `name` and `has_completed_first_run`, and Select Currency,
+Confirm currency change and Select Time Zone were still placeholder screens.
+
+**Decision.** `GET`/`PATCH /me/settings` carries `currency`, `timezone`,
+`date_format` and `theme`. `PATCH /me` stays profile-only.
+
+**Why a new path rather than extending `PATCH /me`.** Neither `04 §5` nor `09`
+names one, so it had to be chosen. `/me/notification-rules` already set the
+pattern of putting the caller's own settings under `/me`, and keeping the
+profile endpoint to identity fields means a settings write can never
+accidentally touch the name or the first-run flag.
+
+**Open:** Chris owns `04` and the frozen contract, so this needs his
+confirmation. If he would rather fold it into `PATCH /me`, the change is small
+and the client reads one typed object either way — but it should be settled
+before anything else is added to the contract, because additions are
+additive-only.
+
+Two related choices fell out of the same work, both recorded in root
+`CLAUDE.md` rather than here because they are implementation rules, not team
+decisions: time zone offsets are computed server-side (Hermes ships a cut-down
+ICU, so `Intl` with a `timeZone` disagrees with Jest), and a currency switch is
+previewed through `GET /analytics/summary?currency=` rather than recomputed on
+the client, which would be a cent out.
