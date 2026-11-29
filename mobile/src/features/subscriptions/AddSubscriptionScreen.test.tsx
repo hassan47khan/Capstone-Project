@@ -5,6 +5,7 @@ import { NavigationContainer, useRoute } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { http, HttpResponse } from 'msw';
+import * as SecureStore from 'expo-secure-store';
 import { AccessibilityInfo, Button, PixelRatio, Text } from 'react-native';
 
 import { SessionProvider } from '@/session/SessionContext';
@@ -17,7 +18,19 @@ import { deleteMockSubscription, subscriptionListFor } from '@/test/subscription
 
 import { ADD_COPY, AddSubscriptionScreen } from './AddSubscriptionScreen';
 import { SUCCESS_COPY } from './AddSuccess';
+import type { SubscriptionInput } from './api';
 import { FORM_COPY } from './formRules';
+import {
+  confirmOwner,
+  enqueueAdd,
+  offerFix,
+  outboxEntries,
+  peekFix,
+  releaseOwner,
+  resetOutboxForTests,
+  restoreOwner,
+  type Rejection,
+} from './outbox';
 import { PRIVATE_COPY } from './SubscriptionForm';
 
 // A fixed "today" for the start-date rule.
@@ -957,5 +970,226 @@ describe('Private (#184)', () => {
 
     await act(async () => release());
     expect(await screen.findByTestId('form-private')).toBeOnTheScreen();
+  });
+});
+
+describe('saving offline (07 §8, §9)', () => {
+  const store = SecureStore as typeof SecureStore & { __reset: () => void };
+
+  // What Add sends for fillHeadspace().
+  const HEADSPACE: SubscriptionInput = {
+    name: 'Headspace',
+    billing_price: '12.99',
+    billing_currency: 'USD',
+    billing_cycle: 'custom',
+    custom_cycle_count: 2,
+    custom_cycle_unit: 'months',
+    start_date: '2025-10-15',
+    category: 'health-wellness',
+    notes: '',
+    payment_label: '',
+    is_private: false,
+  };
+
+  beforeEach(async () => {
+    store.__reset();
+    resetOutboxForTests();
+    // SubscriptionOutbox would do this once GET /me answers.
+    await confirmOwner('usr_alex');
+  });
+
+  afterEach(async () => {
+    await releaseOwner();
+  });
+
+  /** A queued save the server turned down, handed to Add by Fix. */
+  async function fixWaiting(input: SubscriptionInput, rejected: Rejection) {
+    await enqueueAdd(input, 'k-old');
+    await SecureStore.setItemAsync(
+      'subtrak.outbox.usr_alex.k-old',
+      JSON.stringify({ key: 'k-old', input, rejected }),
+    );
+    resetOutboxForTests();
+    await restoreOwner();
+    offerFix('k-old');
+  }
+
+  it('queues it and says "Saved — will sync", keeping the key it tried with', async () => {
+    const keys: (string | null)[] = [];
+    server.use(
+      http.post('*/subscriptions', ({ request }) => {
+        keys.push(request.headers.get('idempotency-key'));
+        return HttpResponse.error();
+      }),
+    );
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    await renderAdd();
+    await fillHeadspace();
+
+    await fireEvent.press(screen.getByTestId('add-save'));
+
+    expect(await screen.findByTestId('add-success-title')).toHaveTextContent(
+      SUCCESS_COPY.queuedTitle,
+    );
+    expect(screen.getByText(SUCCESS_COPY.queuedBody('Headspace'))).toBeOnTheScreen();
+    expect(screen.getByLabelText('Billing price, $12.99')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Frequency, Every 2 months')).toBeOnTheScreen();
+    // The server works out the monthly figure: none yet, and no "no rate" line.
+    expect(screen.queryByTestId('add-success-monthly')).toBeNull();
+    expect(screen.queryByTestId('add-success-no-rate')).toBeNull();
+    expect(announce).toHaveBeenCalledWith(
+      `${SUCCESS_COPY.queuedTitle}. ${SUCCESS_COPY.queuedBody('Headspace')}`,
+    );
+    expect(keys).toHaveLength(1);
+    expect(outboxEntries()).toEqual([{ key: keys[0], input: HEADSPACE }]);
+  });
+
+  it('Add another after queuing starts a fresh form', async () => {
+    server.use(http.post('*/subscriptions', () => HttpResponse.error()));
+    await renderAdd();
+    await fillHeadspace();
+    await fireEvent.press(screen.getByTestId('add-save'));
+    await screen.findByTestId('add-success');
+
+    await fireEvent.press(screen.getByTestId('add-success-another'));
+    expect(screen.getByTestId('form-name').props.value).toBe('');
+    expect(screen.queryByTestId('add-form-error')).toBeNull();
+  });
+
+  it("a timeout isn't queued: it may have landed, so it keeps its own message", async () => {
+    const realFetch = global.fetch;
+    let aborted = false;
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation((url, init) => {
+      if (!aborted && init?.method === 'POST' && String(url).endsWith('/subscriptions')) {
+        aborted = true;
+        return Promise.reject(
+          Object.assign(new Error('aborted'), { name: 'AbortError' }),
+        );
+      }
+      return realFetch(url, init);
+    });
+    await renderAdd();
+    await fillHeadspace();
+
+    await fireEvent.press(screen.getByTestId('add-save'));
+
+    expect(await screen.findByTestId('add-form-error')).toHaveTextContent(
+      ADD_COPY.timeout,
+    );
+    fetchSpy.mockRestore();
+    expect(outboxEntries()).toEqual([]);
+  });
+
+  it("if it can't be kept on the phone, it's the offline message, with nothing promised", async () => {
+    server.use(http.post('*/subscriptions', () => HttpResponse.error()));
+    await renderAdd();
+    await fillHeadspace();
+    (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(new Error('full'));
+
+    await fireEvent.press(screen.getByTestId('add-save'));
+
+    expect(await screen.findByTestId('add-form-error')).toHaveTextContent(
+      ADD_COPY.offline,
+    );
+    expect(screen.queryByTestId('add-success')).toBeNull();
+    expect(outboxEntries()).toEqual([]);
+  });
+
+  it("with no confirmed user yet, it's the offline message too", async () => {
+    await releaseOwner();
+    server.use(http.post('*/subscriptions', () => HttpResponse.error()));
+    await renderAdd();
+    await fillHeadspace();
+
+    await fireEvent.press(screen.getByTestId('add-save'));
+
+    expect(await screen.findByTestId('add-form-error')).toHaveTextContent(
+      ADD_COPY.offline,
+    );
+  });
+
+  describe('Fix (a queued save the server turned down)', () => {
+    it("opens with what was typed and the server's message on its field", async () => {
+      await fixWaiting(
+        { ...HEADSPACE, notes: 'Family plan' },
+        {
+          message: 'Check the price.',
+          fields: { billing_price: ['Use at most 2 decimal places.'] },
+        },
+      );
+      await renderAdd();
+
+      expect(screen.getByTestId('form-name').props.value).toBe('Headspace');
+      expect(screen.getByTestId('form-notes').props.value).toBe('Family plan');
+      expect(screen.getByText('Use at most 2 decimal places.')).toBeOnTheScreen();
+      expect(screen.queryByTestId('add-form-error')).toBeNull();
+      // The form holds it now: no longer queued, and not handed over twice.
+      await waitFor(() => expect(outboxEntries()).toEqual([]));
+      expect(peekFix()).toBeNull();
+    });
+
+    it('corrected and saved, it goes with a new key', async () => {
+      const keys: (string | null)[] = [];
+      server.use(
+        http.post('*/subscriptions', ({ request }) => {
+          keys.push(request.headers.get('idempotency-key'));
+          return undefined;
+        }),
+      );
+      await fixWaiting(HEADSPACE, {
+        message: 'Check the price.',
+        fields: { billing_price: ['Something was wrong.'] },
+      });
+      await renderAdd();
+      await fireEvent.changeText(screen.getByTestId('form-price'), '11.99');
+
+      await fireEvent.press(screen.getByTestId('add-save'));
+
+      expect(await screen.findByText(SUCCESS_COPY.title)).toBeOnTheScreen();
+      expect(keys).toHaveLength(1);
+      expect(keys[0]).not.toBe('k-old');
+    });
+
+    it('a message with no field shows as the banner', async () => {
+      await fixWaiting(HEADSPACE, { message: 'This plan can no longer be added.' });
+      await renderAdd();
+      expect(screen.getByTestId('add-form-error')).toHaveTextContent(
+        'This plan can no longer be added.',
+      );
+    });
+
+    it('pressed while Add is open and empty: loads it', async () => {
+      await renderAdd();
+      await act(async () => {
+        await fixWaiting(HEADSPACE, {
+          message: 'Check the price.',
+          fields: { billing_price: ['Use at most 2 decimal places.'] },
+        });
+      });
+      expect(screen.getByTestId('form-name').props.value).toBe('Headspace');
+      expect(screen.getByText('Use at most 2 decimal places.')).toBeOnTheScreen();
+    });
+
+    it('pressed while typing something else: leaves the form alone, and waits', async () => {
+      await renderAdd();
+      await fireEvent.changeText(screen.getByTestId('form-name'), 'Calm');
+      await act(async () => {
+        await fixWaiting(HEADSPACE, { message: 'Check the price.' });
+      });
+      expect(screen.getByTestId('form-name').props.value).toBe('Calm');
+      expect(peekFix()?.input.name).toBe('Headspace');
+    });
+
+    it('pressed while showing a success: swaps it for the draft', async () => {
+      await renderAdd();
+      await fillHeadspace();
+      await fireEvent.press(screen.getByTestId('add-save'));
+      await screen.findByTestId('add-success');
+
+      await act(async () => {
+        await fixWaiting({ ...HEADSPACE, name: 'Calm' }, { message: 'Check the price.' });
+      });
+      expect(screen.getByTestId('form-name').props.value).toBe('Calm');
+    });
   });
 });

@@ -12,6 +12,7 @@ import {
   fitsCurrency,
   formErrorsFromServer,
   formFromDetail,
+  formFromInput,
   isFormDirty,
   saveHint,
   toSubscriptionInput,
@@ -348,5 +349,63 @@ describe('privacy (#184)', () => {
 
   it('switching it is a change worth guarding', () => {
     expect(isFormDirty({ ...EMPTY_FORM, isPrivate: true }, EMPTY_FORM)).toBe(true);
+  });
+});
+
+describe('formFromInput (Fix reopens a turned-down queued Add)', () => {
+  const filled: FormValues = {
+    ...EMPTY_FORM,
+    name: 'Headspace',
+    price: '12.99',
+    currency: 'EUR',
+    category: 'health-wellness',
+    cycle: 'custom',
+    customCount: 3,
+    customUnit: 'weeks',
+    startDate: '2026-09-01',
+    notes: 'Family plan',
+    paymentLabel: 'Visa',
+    isTrial: true,
+    trialEndsOn: '2026-10-01',
+    isPrivate: true,
+  };
+
+  it.each([
+    ['a custom trial, private', filled],
+    [
+      'a plain monthly plan',
+      {
+        ...filled,
+        cycle: 'monthly',
+        isTrial: false,
+        trialEndsOn: null,
+        isPrivate: false,
+      },
+    ],
+  ] as [string, FormValues][])('%s comes back as the same input', (_, values) => {
+    const input = toSubscriptionInput(values);
+    expect(toSubscriptionInput(formFromInput(input))).toEqual(input);
+  });
+
+  it('gives the form its own defaults for what the input leaves out', () => {
+    const values = formFromInput(
+      toSubscriptionInput({
+        ...filled,
+        cycle: 'yearly',
+        isTrial: false,
+        trialEndsOn: null,
+      }),
+    );
+    expect(values).toMatchObject({
+      customCount: EMPTY_FORM.customCount,
+      customUnit: EMPTY_FORM.customUnit,
+      isTrial: false,
+      trialEndsOn: null,
+    });
+  });
+
+  it('an unknown category or a blank date becomes unset, not a bad value', () => {
+    const input = { ...toSubscriptionInput(filled), category: 'gone', start_date: '' };
+    expect(formFromInput(input)).toMatchObject({ category: null, startDate: null });
   });
 });

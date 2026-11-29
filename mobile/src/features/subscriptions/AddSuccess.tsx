@@ -1,4 +1,6 @@
 // "Subscription added" screen shown after saving (07 §3, Figma `4:3587`).
+// Saved offline it reads "Saved — will sync" (07 §9) and shows what was typed:
+// no service mark or monthly figure yet, because the server works those out.
 import { Check } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Text, View } from 'react-native';
@@ -7,12 +9,15 @@ import { formatMoney } from '@/api/format';
 import { Button, Card, CategoryBadge, ServiceMark } from '@/components';
 import { CATEGORY_SLUGS, makeStyles, sizes, spacing, useMotion, useTheme } from '@/theme';
 
-import type { SubscriptionDetail } from './api';
+import type { SubscriptionDetail, SubscriptionInput } from './api';
 import { describeCycle } from './formRules';
 
 export const SUCCESS_COPY = {
   title: 'Subscription added',
   body: (name: string) => `${name} has been added to your subscriptions.`,
+  queuedTitle: 'Saved — will sync',
+  queuedBody: (name: string) =>
+    `${name} will be added to your subscriptions when you're back online.`,
   billingPrice: 'Billing price',
   frequency: 'Frequency',
   viewDashboard: 'View on Dashboard',
@@ -22,13 +27,20 @@ export const SUCCESS_COPY = {
     `Not in your monthly total yet: there's no exchange rate for ${currency}.`,
 } as const;
 
-export interface AddSuccessProps {
-  created: SubscriptionDetail; // what the server sent back
+export type AddSuccessProps = {
   onViewDashboard: () => void;
   onAddAnother: () => void;
-}
+} & (
+  | { created: SubscriptionDetail; queued?: never } // what the server sent back
+  | { queued: SubscriptionInput; created?: never } // saved offline, not sent yet
+);
 
-export function AddSuccess({ created, onViewDashboard, onAddAnother }: AddSuccessProps) {
+export function AddSuccess({
+  created,
+  queued,
+  onViewDashboard,
+  onAddAnother,
+}: AddSuccessProps) {
   const styles = useStyles();
   const { colors } = useTheme();
   const m = useMotion();
@@ -45,23 +57,26 @@ export function AddSuccess({ created, onViewDashboard, onAddAnother }: AddSucces
     }).start();
   }, [opacity, m]);
 
+  const sub = created ?? queued;
+  const title = created ? SUCCESS_COPY.title : SUCCESS_COPY.queuedTitle;
+  const body = created ? SUCCESS_COPY.body(sub.name) : SUCCESS_COPY.queuedBody(sub.name);
+
   // The form was swapped for this in place, so say it worked out loud too.
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(
-      `${SUCCESS_COPY.title}. ${SUCCESS_COPY.body(created.name)}`,
-    );
-  }, [created.name]);
+    AccessibilityInfo.announceForAccessibility(`${title}. ${body}`);
+  }, [title, body]);
 
-  const price = formatMoney(created.billing_price, created.billing_currency).display;
-  const cycle = describeCycle(created);
-  const category = CATEGORY_SLUGS.find((c) => c === created.category?.slug) ?? null;
+  const price = formatMoney(sub.billing_price, sub.billing_currency).display;
+  const cycle = describeCycle(sub);
+  const slug = created ? created.category?.slug : queued.category;
+  const category = CATEGORY_SLUGS.find((c) => c === slug) ?? null;
   // What it adds to the monthly total (07 §3), in the display currency.
   // Skipped only when it would repeat the price: a monthly plan billed in the
   // display currency. null from the server means no exchange rate (US-4).
-  const normalized = created.normalized_monthly;
+  // Queued, there's no figure yet (undefined): the server does every sum.
+  const normalized = created?.normalized_monthly;
   const repeatsPrice =
-    created.billing_cycle === 'monthly' &&
-    normalized?.currency === created.billing_currency;
+    sub.billing_cycle === 'monthly' && normalized?.currency === sub.billing_currency;
   const monthly =
     normalized && !repeatsPrice
       ? formatMoney(normalized.amount, normalized.currency).display
@@ -80,20 +95,20 @@ export function AddSuccess({ created, onViewDashboard, onAddAnother }: AddSucces
       </View>
 
       <View style={styles.text}>
-        <Text style={styles.title} accessibilityRole="header">
-          {SUCCESS_COPY.title}
+        <Text style={styles.title} accessibilityRole="header" testID="add-success-title">
+          {title}
         </Text>
-        <Text style={styles.body}>{SUCCESS_COPY.body(created.name)}</Text>
+        <Text style={styles.body}>{body}</Text>
       </View>
 
       {/* Summary card */}
       <Card style={styles.card}>
         <View style={styles.service}>
           <ServiceMark
-            name={created.name}
-            mark={created.service_mark?.mark}
+            name={sub.name}
+            mark={created?.service_mark?.mark}
             brand={
-              created.service_mark
+              created?.service_mark
                 ? {
                     tint: created.service_mark.tint_hex,
                     ink: created.service_mark.brand_hex,
@@ -104,7 +119,7 @@ export function AddSuccess({ created, onViewDashboard, onAddAnother }: AddSucces
           />
           <View style={styles.serviceText}>
             <Text style={styles.name} numberOfLines={1}>
-              {created.name}
+              {sub.name}
             </Text>
             <CategoryBadge category={category} />
           </View>
@@ -143,7 +158,7 @@ export function AddSuccess({ created, onViewDashboard, onAddAnother }: AddSucces
         ) : null}
         {normalized === null ? (
           <Text style={styles.monthly} testID="add-success-no-rate">
-            {SUCCESS_COPY.noRate(created.billing_currency)}
+            {SUCCESS_COPY.noRate(sub.billing_currency)}
           </Text>
         ) : null}
       </Card>

@@ -18,6 +18,18 @@
  *               everything typed is kept
  *   saved       the form is replaced by "Subscription added" (AddSuccess);
  *               "Add another" brings back a fresh, error-free form
+ *   queued      nothing reached the server (07 §8, §9): the save is kept on
+ *               the phone (outbox.ts) and the form is replaced by "Saved —
+ *               will sync". SubscriptionOutbox sends it on reconnect with
+ *               the same Idempotency-Key. If it can't be kept (no confirmed
+ *               user yet, storage refused), it's the offline banner as before.
+ *               A timeout is not queued: it may have landed, so it keeps its
+ *               own message below.
+ *   fix         Fix on "Netflix couldn't be saved" opens this with what was
+ *               queued and the server's message, ready to correct and save.
+ *               Loaded when the form is empty or showing a success state;
+ *               a form with typing in it is left alone, and the draft waits
+ *               for the next fresh form.
  *
  * Closing a form with something typed in asks "Discard changes?" first; an
  * untouched form closes straight away (07 §1, useDiscardGuard).
@@ -34,8 +46,7 @@
  * A name already in the list gets a soft warning under it, "You already track
  * a Netflix." (07 §8); saving stays allowed.
  *
- * Not built yet: the service picker (no catalog endpoint) and queueing a save
- * made offline.
+ * Not built yet: the service picker (no catalog endpoint).
  */
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -53,6 +64,7 @@ import { useDiscardGuard } from '@/navigation/useDiscardGuard';
 import { makeStyles, radius, spacing } from '@/theme';
 
 import { AddSuccess } from './AddSuccess';
+import { enqueueAdd, peekFix, subscribeFix, takeFix, type QueuedAdd } from './outbox';
 import {
   createSubscription,
   type SubscriptionDetail,
@@ -62,6 +74,7 @@ import { SubscriptionForm } from './SubscriptionForm';
 import {
   EMPTY_FORM,
   formErrorsFromServer,
+  formFromInput,
   isFormDirty,
   saveHint,
   toSubscriptionInput,
@@ -88,6 +101,20 @@ export const ADD_COPY = {
 
 type Navigation = NativeStackNavigationProp<AppStackParamList>;
 
+// What Save ended in: on the server, or queued on the phone until online.
+type SaveResult =
+  | { kind: 'saved'; saved: SubscriptionDetail }
+  | { kind: 'queued'; input: SubscriptionInput };
+
+// A turned-down queued save's messages: on their fields, or else the banner.
+function fixMessages(draft: QueuedAdd | null): { fields: FormErrors; banner?: string } {
+  if (!draft?.rejected) return { fields: {} };
+  const fields = formErrorsFromServer(draft.rejected.fields);
+  return Object.keys(fields).length > 0
+    ? { fields }
+    : { fields, banner: draft.rejected.message };
+}
+
 // One save attempt: the body sent, and the key that makes retries safe.
 interface Attempt {
   body: string;
@@ -103,15 +130,25 @@ export function AddSubscriptionScreen() {
   const queryClient = useQueryClient();
   const askForPush = useAskForPush();
 
-  const [values, setValues] = useState<FormValues>(EMPTY_FORM);
+  // Opened by Fix: start from the turned-down save (taken from the queue below).
+  const [fixOnOpen] = useState(peekFix);
+  const [values, setValues] = useState<FormValues>(() =>
+    fixOnOpen ? formFromInput(fixOnOpen.input) : EMPTY_FORM,
+  );
   // Fields the user has left; their errors are shown from then on.
   const [touched, setTouched] = useState<Set<FormField>>(new Set());
   // Errors the server sent back for particular fields.
-  const [serverErrors, setServerErrors] = useState<FormErrors>({});
+  const [serverErrors, setServerErrors] = useState<FormErrors>(
+    () => fixMessages(fixOnOpen).fields,
+  );
   // A problem not tied to one field (offline, server down, unknown field).
-  const [formError, setFormError] = useState<string>();
+  const [formError, setFormError] = useState<string | undefined>(
+    () => fixMessages(fixOnOpen).banner,
+  );
   // The saved subscription, once Save works: shows the success state.
   const [created, setCreated] = useState<SubscriptionDetail | null>(null);
+  // Saved offline: shows "Saved — will sync".
+  const [queued, setQueued] = useState<SubscriptionInput | null>(null);
   // The last attempt, so retrying the same form reuses its Idempotency-Key.
   const lastAttempt = useRef<Attempt | null>(null);
   // True from pressing Save until the server answers.
@@ -142,10 +179,31 @@ export function AddSubscriptionScreen() {
   };
 
   const create = useMutation({
-    mutationFn: ({ input, key }: { input: SubscriptionInput; key: string }) =>
-      createSubscription(input, key),
-    onSuccess: (saved) => {
+    mutationFn: async ({
+      input,
+      key,
+    }: {
+      input: SubscriptionInput;
+      key: string;
+    }): Promise<SaveResult> => {
+      try {
+        return { kind: 'saved', saved: await createSubscription(input, key) };
+      } catch (error) {
+        // Nothing reached the server: keep it to send later, same key.
+        const offline =
+          error instanceof ApiError && error.isOffline && error.code !== 'timeout';
+        if (offline && (await enqueueAdd(input, key))) return { kind: 'queued', input };
+        throw error;
+      }
+    },
+    onSuccess: (result) => {
       saving.current = false;
+      if (result.kind === 'queued') {
+        resetForm();
+        setQueued(result.input);
+        return;
+      }
+      const { saved } = result;
       // Refresh totals in the background; the success state doesn't wait for it.
       for (const queryKey of subscriptionWriteInvalidations) {
         void queryClient.invalidateQueries({ queryKey });
@@ -191,8 +249,36 @@ export function AddSubscriptionScreen() {
     },
   });
 
+  // Fix from "couldn't be saved" (SubscriptionOutbox). Opened by it: the form
+  // already holds the draft, so take it out of the queue. Already open: load
+  // it, unless the user is typing something else (it then waits for the next
+  // fresh form).
+  const showingSuccess = created !== null || queued !== null;
+  const formDirty = isFormDirty(values, EMPTY_FORM);
+  useEffect(() => {
+    if (fixOnOpen) takeFix();
+  }, [fixOnOpen]);
+  useEffect(
+    () =>
+      subscribeFix(() => {
+        if (create.isPending || (formDirty && !showingSuccess)) return;
+        const draft = takeFix();
+        if (!draft) return;
+        const messages = fixMessages(draft);
+        setCreated(null);
+        setQueued(null);
+        setValues(formFromInput(draft.input));
+        setTouched(new Set());
+        setServerErrors(messages.fields);
+        setFormError(messages.banner);
+        // Corrected, it's a different body: the next Save gets a new key.
+        lastAttempt.current = null;
+      }),
+    [create.isPending, formDirty, showingSuccess],
+  );
+
   // "Discard changes?" for a typed-in form, but not mid-save (closing is blocked then).
-  const { sheet } = useDiscardGuard(isFormDirty(values, EMPTY_FORM) && !create.isPending);
+  const { sheet } = useDiscardGuard(formDirty && !create.isPending);
 
   // Errors to show: the server's first, then our own for fields the user
   // has left (or all of them after a failed save).
@@ -232,15 +318,29 @@ export function AddSubscriptionScreen() {
     create.mutate({ input, key });
   };
 
-  // Saved: show "Subscription added" in place of the form (07 §3).
-  if (created) {
+  // Saved: show "Subscription added" (07 §3), or "Saved — will sync" (07 §9),
+  // in place of the form.
+  if (showingSuccess) {
+    const onViewDashboard = () => navigation.navigate('MainTabs', { screen: 'Home' });
+    const onAddAnother = () => {
+      setCreated(null);
+      setQueued(null);
+    };
     return (
       <Screen edges={['top', 'bottom']} gutter="compact" testID="add-screen">
-        <AddSuccess
-          created={created}
-          onViewDashboard={() => navigation.navigate('MainTabs', { screen: 'Home' })}
-          onAddAnother={() => setCreated(null)}
-        />
+        {created ? (
+          <AddSuccess
+            created={created}
+            onViewDashboard={onViewDashboard}
+            onAddAnother={onAddAnother}
+          />
+        ) : queued ? (
+          <AddSuccess
+            queued={queued}
+            onViewDashboard={onViewDashboard}
+            onAddAnother={onAddAnother}
+          />
+        ) : null}
       </Screen>
     );
   }
