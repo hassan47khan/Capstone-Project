@@ -22,6 +22,7 @@ import { AddSubscriptionScreen } from './AddSubscriptionScreen';
 import type { SubscriptionInput } from './api';
 import {
   confirmOwner,
+  dropEntry,
   enqueueAdd,
   outboxEntries,
   releaseOwner,
@@ -252,13 +253,20 @@ it("server can't be reached: keeps it, tries again after 30s, and on returning t
   );
   expect(outboxEntries()).toHaveLength(1);
 
-  // Back in the app: tries now, and it goes through.
+  // Back in the app: tries now (the pending retry is cancelled), and it goes through.
+  const clears = jest.spyOn(global, 'clearTimeout');
+  const pendingRetry =
+    timers.mock.results[
+      timers.mock.calls.findIndex(([, ms]) => ms === RETRY_DELAYS_MS[1])
+    ]!.value;
   const onChange = appState.mock.calls.find(([type]) => type === 'change')![1] as (
     state: AppStateStatus,
   ) => void;
   await act(async () => {
     onChange('active');
   });
+  expect(clears).toHaveBeenCalledWith(pendingRetry);
+  clears.mockRestore();
   await until(() => toastSays(OUTBOX_COPY.synced('Headspace')));
   expect(tries).toEqual(['k1', 'k1', 'k1']); // the same key every time
   timers.mockRestore();
@@ -325,8 +333,10 @@ describe('turned down', () => {
     expect(screen.getByTestId('form-name').props.value).toBe('Headspace');
     expect(screen.getByTestId('form-notes').props.value).toBe('Family plan');
     expect(screen.getByText('Use at most 2 decimal places.')).toBeOnTheScreen();
-    // The form holds it now; it's no longer queued.
-    await until(() => expect(outboxEntries()).toEqual([]));
+    // Still stored (and never sent) until this form saves it or is closed.
+    expect(outboxEntries()).toEqual([
+      expect.objectContaining({ key: 'k1', rejected: expect.anything() }),
+    ]);
   });
 
   it('one from an earlier run is shown when the app starts, only once', async () => {
@@ -342,15 +352,87 @@ describe('turned down', () => {
     await until(() => toastSays(OUTBOX_COPY.rejected('Headspace')));
     expect(posts).toEqual([]); // a rejected one is never resent
 
-    // Something else is queued and syncs: that's what's said, not Headspace again.
+    // Something else is queued and syncs: Headspace isn't offered again.
     await act(async () => {
       await enqueueAdd(input('Calm'), 'k2');
     });
-    await until(() => toastSays(OUTBOX_COPY.synced('Calm')));
+    await until(() => expect(posts).toHaveLength(1));
+    await settle();
     const rejectedShows = announce.mock.calls.filter(([text]) =>
       String(text).startsWith(OUTBOX_COPY.rejected('Headspace')),
     );
     expect(rejectedShows).toHaveLength(1);
+  });
+
+  it('several: one toast with the count, then the next gets its own once the first is dealt with', async () => {
+    await leftOnPhone(ALEX, [
+      { key: 'k1', input: input('Headspace'), rejected: { message: 'No.' } },
+      { key: 'k2', input: input('Calm'), rejected: { message: 'No.' } },
+    ]);
+    await renderApp();
+    await until(() => toastSays(OUTBOX_COPY.rejectedMany(2)));
+    expect(
+      screen.getByTestId('toast-action', { includeHiddenElements: true }),
+    ).toHaveProp('accessibilityLabel', OUTBOX_COPY.fixLabel('Headspace'));
+
+    // Something else changes the queue meanwhile: Calm still waits its turn.
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    await act(async () => {
+      await enqueueAdd(input('Yoga'), 'k3');
+    });
+    await until(() => expect(posts).toHaveLength(1));
+    await settle();
+    expect(
+      announce.mock.calls.filter(([text]) =>
+        String(text).startsWith(OUTBOX_COPY.rejected('Calm')),
+      ),
+    ).toHaveLength(0);
+
+    // Headspace is fixed and saved (or closed): Calm is offered next.
+    await act(async () => {
+      await dropEntry('k1');
+    });
+    await until(() => toastSays(OUTBOX_COPY.rejected('Calm')));
+  });
+
+  it('a "synced" toast waits until the Fix toast has had its time', async () => {
+    await leftOnPhone(ALEX, [
+      { key: 'k1', input: input('Headspace'), rejected: { message: 'No.' } },
+      { key: 'k2', input: input('Calm') },
+    ]);
+    const timers = jest.spyOn(global, 'setTimeout');
+    await renderApp();
+    await until(() => expect(posts).toHaveLength(1));
+    await settle();
+    toastSays(OUTBOX_COPY.rejected('Headspace')); // not covered up
+
+    // The waiting "synced" toast is set for when the 8s Fix toast is done.
+    const later = timers.mock.calls.find(
+      ([, ms]) => (ms ?? 0) > 7000 && (ms ?? 0) < 8000,
+    );
+    expect(later).toBeDefined();
+    await act(async () => {
+      (later![0] as () => void)();
+    });
+    toastSays(OUTBOX_COPY.synced('Calm'));
+    timers.mockRestore();
+  });
+
+  it('something queued while a pass is sending goes straight after it', async () => {
+    let first = true;
+    server.use(
+      http.post('*/subscriptions', async () => {
+        if (first) {
+          first = false;
+          await enqueueAdd(input('Calm'), 'k2'); // queued mid-pass
+        }
+        return undefined;
+      }),
+    );
+    await leftOnPhone(ALEX, [{ key: 'k1', input: input('Headspace') }]);
+    await renderApp();
+    await until(() => expect(posts.map((p) => p.key)).toEqual(['k1', 'k2']));
+    await until(() => expect(outboxEntries()).toEqual([]));
   });
 
   it('wins over "synced" when both happen in one pass', async () => {
@@ -371,9 +453,22 @@ describe('turned down', () => {
       { key: 'k1', input: input('Headspace') },
       { key: 'k2', input: input('Calm') },
     ]);
+    const timers = jest.spyOn(global, 'setTimeout');
     await renderApp();
     await until(() => expect(outboxEntries()).toHaveLength(1));
     await until(() => toastSays(OUTBOX_COPY.rejected('Headspace')));
+
+    // Calm's "synced" isn't lost: it comes once the Fix toast has had its time.
+    // (Run every timer up to 8s; the Fix toast's own hide only clears itself.)
+    const due = timers.mock.calls.filter(
+      ([, ms]) => (ms ?? 0) > 7000 && (ms ?? 0) <= 8000,
+    );
+    expect(due.length).toBeGreaterThan(0);
+    await act(async () => {
+      due.forEach(([run]) => (run as () => void)());
+    });
+    toastSays(OUTBOX_COPY.synced('Calm'));
+    timers.mockRestore();
   });
 });
 

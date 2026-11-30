@@ -27,9 +27,15 @@
  *               own message below.
  *   fix         Fix on "Netflix couldn't be saved" opens this with what was
  *               queued and the server's message, ready to correct and save.
- *               Loaded when the form is empty or showing a success state;
- *               a form with typing in it is left alone, and the draft waits
- *               for the next fresh form.
+ *               The queued copy stays stored until this form saves it or is
+ *               closed, so a killed app doesn't lose it. Loaded when the form
+ *               is empty or showing a success state. With typing in it, a note
+ *               says the draft opens next, and it does: on "Add another" or
+ *               the next time Add opens.
+ *   24h         A queued save remembers when its key may first have reached
+ *               the server (an earlier timed-out or dropped try, or now if the
+ *               phone was online), so the queue never resends it after the
+ *               server has forgotten the key (outbox.ts, "Old keys").
  *
  * Closing a form with something typed in asks "Discard changes?" first; an
  * untouched form closes straight away (07 §1, useDiscardGuard).
@@ -50,7 +56,7 @@
  */
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
@@ -64,7 +70,14 @@ import { useDiscardGuard } from '@/navigation/useDiscardGuard';
 import { makeStyles, radius, spacing } from '@/theme';
 
 import { AddSuccess } from './AddSuccess';
-import { enqueueAdd, peekFix, subscribeFix, takeFix, type QueuedAdd } from './outbox';
+import {
+  dropEntry,
+  enqueueAdd,
+  peekFix,
+  subscribeFix,
+  takeFix,
+  type QueuedAdd,
+} from './outbox';
 import {
   createSubscription,
   type SubscriptionDetail,
@@ -97,6 +110,8 @@ export const ADD_COPY = {
   alreadySaved:
     'Your earlier save went through, so this subscription is already added. Check your subscriptions before adding it again.',
   stillSaving: 'Your earlier save is still going through. Try Save again in a moment.',
+  fixWaiting: (name: string) =>
+    `${name} couldn't be saved. Save or close this form first, and it opens next.`,
 } as const;
 
 type Navigation = NativeStackNavigationProp<AppStackParamList>;
@@ -122,6 +137,8 @@ interface Attempt {
   // The request may have reached the server (timeout, dropped connection):
   // keep this key for every retry, edited or not.
   unsure: boolean;
+  // When it first may have (ms), for the queue's 24h rule.
+  mayHaveLandedAt?: number;
 }
 
 export function AddSubscriptionScreen() {
@@ -151,6 +168,11 @@ export function AddSubscriptionScreen() {
   const [queued, setQueued] = useState<SubscriptionInput | null>(null);
   // The last attempt, so retrying the same form reuses its Idempotency-Key.
   const lastAttempt = useRef<Attempt | null>(null);
+  // The queued save this form is fixing: dropped from the queue once this
+  // form saves it, or is closed. Until then it stays stored.
+  const fixKey = useRef<string | null>(fixOnOpen?.key ?? null);
+  // "Netflix couldn't be saved…" when Fix came while the form had typing in it.
+  const [fixNotice, setFixNotice] = useState<string>();
   // True from pressing Save until the server answers.
   const saving = useRef(false);
 
@@ -169,6 +191,12 @@ export function AddSubscriptionScreen() {
     [navigation],
   );
 
+  // The Fix draft is saved (or queued again with a new key): drop the old copy.
+  const releaseFix = () => {
+    if (fixKey.current) void dropEntry(fixKey.current);
+    fixKey.current = null;
+  };
+
   // Back to a fresh form: values, every kind of error, and the retry key.
   const resetForm = () => {
     setValues(EMPTY_FORM);
@@ -182,22 +210,31 @@ export function AddSubscriptionScreen() {
     mutationFn: async ({
       input,
       key,
+      mayHaveLandedAt,
     }: {
       input: SubscriptionInput;
       key: string;
+      mayHaveLandedAt?: number;
     }): Promise<SaveResult> => {
       try {
         return { kind: 'saved', saved: await createSubscription(input, key) };
       } catch (error) {
-        // Nothing reached the server: keep it to send later, same key.
+        // No answer: keep it to send later, same key.
         const offline =
           error instanceof ApiError && error.isOffline && error.code !== 'timeout';
-        if (offline && (await enqueueAdd(input, key))) return { kind: 'queued', input };
+        // With the phone online, this request itself may have landed.
+        const landed =
+          mayHaveLandedAt ?? (onlineManager.isOnline() ? Date.now() : undefined);
+        if (offline && (await enqueueAdd(input, key, landed))) {
+          return { kind: 'queued', input };
+        }
         throw error;
       }
     },
     onSuccess: (result) => {
       saving.current = false;
+      releaseFix();
+      setFixNotice(undefined);
       if (result.kind === 'queued') {
         resetForm();
         setQueued(result.input);
@@ -220,7 +257,11 @@ export function AddSubscriptionScreen() {
       saving.current = false;
       // No answer from the server: it may or may not have saved.
       if (error instanceof ApiError && error.isOffline) {
-        if (lastAttempt.current) lastAttempt.current.unsure = true;
+        const last = lastAttempt.current;
+        if (last) {
+          last.unsure = true;
+          last.mayHaveLandedAt = last.mayHaveLandedAt ?? Date.now();
+        }
         setFormError(error.code === 'timeout' ? ADD_COPY.timeout : ADD_COPY.offline);
         return;
       }
@@ -249,33 +290,48 @@ export function AddSubscriptionScreen() {
     },
   });
 
-  // Fix from "couldn't be saved" (SubscriptionOutbox). Opened by it: the form
-  // already holds the draft, so take it out of the queue. Already open: load
-  // it, unless the user is typing something else (it then waits for the next
-  // fresh form).
+  // Fix from "couldn't be saved" (SubscriptionOutbox). Opened by it, the form
+  // already holds the draft. Already open: load it, unless the user is typing
+  // something else; then say it opens next.
   const showingSuccess = created !== null || queued !== null;
   const formDirty = isFormDirty(values, EMPTY_FORM);
+  const loadFix = (draft: QueuedAdd) => {
+    const messages = fixMessages(draft);
+    fixKey.current = draft.key;
+    setFixNotice(undefined);
+    setCreated(null);
+    setQueued(null);
+    setValues(formFromInput(draft.input));
+    setTouched(new Set());
+    setServerErrors(messages.fields);
+    setFormError(messages.banner);
+    // Corrected, it's a different body: the next Save gets a new key.
+    lastAttempt.current = null;
+  };
   useEffect(() => {
     if (fixOnOpen) takeFix();
   }, [fixOnOpen]);
   useEffect(
     () =>
       subscribeFix(() => {
-        if (create.isPending || (formDirty && !showingSuccess)) return;
+        if (create.isPending) return;
+        if (formDirty && !showingSuccess) {
+          const waiting = peekFix();
+          if (waiting) setFixNotice(ADD_COPY.fixWaiting(waiting.input.name));
+          return;
+        }
         const draft = takeFix();
-        if (!draft) return;
-        const messages = fixMessages(draft);
-        setCreated(null);
-        setQueued(null);
-        setValues(formFromInput(draft.input));
-        setTouched(new Set());
-        setServerErrors(messages.fields);
-        setFormError(messages.banner);
-        // Corrected, it's a different body: the next Save gets a new key.
-        lastAttempt.current = null;
+        if (draft) loadFix(draft);
       }),
     [create.isPending, formDirty, showingSuccess],
   );
+  // Closed without saving: the user let the Fix draft go.
+  useEffect(() => {
+    const held = fixKey;
+    return () => {
+      if (held.current) void dropEntry(held.current);
+    };
+  }, []);
 
   // "Discard changes?" for a typed-in form, but not mid-save (closing is blocked then).
   const { sheet } = useDiscardGuard(formDirty && !create.isPending);
@@ -310,19 +366,30 @@ export function AddSubscriptionScreen() {
     const last = lastAttempt.current;
     const reuse = last && (last.unsure || last.body === body);
     const key = reuse ? last.key : newIdempotencyKey();
-    lastAttempt.current = { body, key, unsure: last?.unsure ?? false };
+    lastAttempt.current = {
+      body,
+      key,
+      unsure: last?.unsure ?? false,
+      mayHaveLandedAt: reuse ? last.mayHaveLandedAt : undefined,
+    };
     // A fresh attempt: drop the last one's banner and server messages.
     setFormError(undefined);
     setServerErrors({});
     saving.current = true;
-    create.mutate({ input, key });
+    create.mutate({ input, key, mayHaveLandedAt: lastAttempt.current.mayHaveLandedAt });
   };
 
   // Saved: show "Subscription added" (07 §3), or "Saved — will sync" (07 §9),
   // in place of the form.
   if (showingSuccess) {
     const onViewDashboard = () => navigation.navigate('MainTabs', { screen: 'Home' });
+    // A Fix draft that waited for this form opens now.
     const onAddAnother = () => {
+      const draft = peekFix() ? takeFix() : null;
+      if (draft) {
+        loadFix(draft);
+        return;
+      }
       setCreated(null);
       setQueued(null);
     };
@@ -372,6 +439,18 @@ export function AddSubscriptionScreen() {
     >
       <Header title={ADD_COPY.title} onClose={() => navigation.goBack()} />
 
+      {fixNotice ? (
+        <View
+          style={styles.fixNotice}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          <Text style={styles.fixNoticeText} testID="add-fix-notice">
+            {fixNotice}
+          </Text>
+        </View>
+      ) : null}
+
       {formError ? (
         <View
           style={styles.formError}
@@ -419,5 +498,16 @@ const useStyles = makeStyles(({ colors, typography }) => ({
   formErrorText: {
     ...typography.bodyMd,
     color: colors.danger,
+  },
+  // Information, not an error: the accent surface, like other notes.
+  fixNotice: {
+    backgroundColor: colors.accentSurface,
+    borderRadius: radius.card,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  fixNoticeText: {
+    ...typography.bodyMd,
+    color: colors.text,
   },
 }));

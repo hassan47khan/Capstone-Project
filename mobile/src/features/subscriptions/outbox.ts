@@ -15,6 +15,19 @@
  *   Everything is stored under the user it belongs to, and only ever sent for
  *   that user: see SubscriptionOutbox.tsx for how the owner is confirmed.
  *
+ * Storage is the truth
+ *   Every change to the stored list re-reads it first and edits only its own
+ *   key, so a stale in-memory list (after a sign-out mid-send, say) can never
+ *   overwrite another entry. If the list can't be read, nothing is written:
+ *   the change fails safe instead. One unreadable entry is skipped, and left
+ *   stored, rather than hiding the whole queue.
+ *
+ * Old keys (the server keeps a key for 24h)
+ *   An entry remembers when a request with its key may first have reached the
+ *   server. Past 23h after that, resending could make a second subscription,
+ *   so it isn't sent: it's turned down with a message asking the user to check
+ *   their list, and Fix lets them save it again if it's missing.
+ *
  * What happens to an entry when it is sent
  *   saved                  removed; the caller shows "synced"
  *   already landed         (409 idempotency_key_reused) removed; the caller
@@ -24,7 +37,9 @@
  *   still landing          first try is still going through)
  *   any other answer       kept but marked rejected, with the server's message,
  *                          and never sent again; Fix in the toast reopens Add
- *                          with it, so nothing typed is lost
+ *                          with it. It stays stored until that form is saved
+ *                          or closed, so nothing typed is lost even if the app
+ *                          is killed mid-fix
  *
  * No React here except two small hooks, so the rules are easy to test.
  */
@@ -49,6 +64,11 @@ export interface QueuedAdd {
   /** The Idempotency-Key; also the entry's id. */
   key: string;
   input: SubscriptionInput;
+  /**
+   * The earliest time (ms) a request with this key may have reached the
+   * server. Absent: none has. Sending is refused 23h after it.
+   */
+  mayHaveLandedAt?: number;
   /** Set once the server has turned it down. A rejected entry is never resent. */
   rejected?: Rejection;
 }
@@ -63,7 +83,16 @@ export interface FlushResult {
   outcomes: FlushOutcome[];
   /** Stopped early on an error worth retrying; the rest is still queued. */
   retryLater: boolean;
+  /** Finished, but something was queued during the pass: send again. */
+  more: boolean;
 }
+
+/** The server forgets a key after 24h; an hour's margin for clocks. */
+export const KEY_SAFE_MS = 23 * 60 * 60 * 1000;
+
+/** For an entry too old to resend safely (see "Old keys" above). */
+export const UNSURE_MESSAGE = (name: string) =>
+  `We couldn't confirm whether ${name} was added. Check your subscriptions, and save it again only if it's missing.`;
 
 // Storage keys. SecureStore allows letters, digits, ".", "-" and "_".
 const OWNER_KEY = 'subtrak.outbox.owner';
@@ -105,32 +134,48 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/** The stored key list. Throws if it can't be read, so nothing is written from it. */
+async function readKeys(forOwner: string): Promise<string[]> {
+  const raw = await SecureStore.getItemAsync(listKey(forOwner));
+  if (raw === null) return [];
+  const keys: unknown = JSON.parse(raw);
+  if (!Array.isArray(keys) || !keys.every((k) => typeof k === 'string')) {
+    throw new Error('Unreadable outbox list');
+  }
+  return keys;
+}
+
+/** Re-reads the stored list and applies one edit. Throws, writing nothing, if unreadable. */
+async function editKeys(forOwner: string, edit: (keys: string[]) => string[]) {
+  const keys = await readKeys(forOwner);
+  await SecureStore.setItemAsync(listKey(forOwner), JSON.stringify(edit(keys)));
+}
+
+async function writeEntry(forOwner: string, entry: QueuedAdd) {
+  await SecureStore.setItemAsync(entryKey(forOwner, entry.key), JSON.stringify(entry));
+}
+
+/** What's stored for a user. Only for reading: never written back as a list. */
 async function readEntries(forOwner: string): Promise<QueuedAdd[]> {
+  let keys: string[];
   try {
-    const raw = await SecureStore.getItemAsync(listKey(forOwner));
-    const keys: unknown = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(keys)) return [];
-    const loaded: QueuedAdd[] = [];
-    for (const key of keys) {
-      if (typeof key !== 'string') continue;
+    keys = await readKeys(forOwner);
+  } catch {
+    return []; // nothing to send this run; the stored list is left as it is
+  }
+  const loaded: QueuedAdd[] = [];
+  for (const key of keys) {
+    try {
       const item = await SecureStore.getItemAsync(entryKey(forOwner, key));
       // A key with no entry (the app stopped between two writes) is skipped.
       if (!item) continue;
       const parsed = JSON.parse(item) as QueuedAdd;
       if (parsed?.key === key && parsed.input) loaded.push(parsed);
+    } catch {
+      // One unreadable entry: skip it, leave it stored, read the rest.
     }
-    return loaded;
-  } catch {
-    // Unreadable storage: nothing to send. Never crash the app over it.
-    return [];
   }
-}
-
-async function writeList(forOwner: string, list: QueuedAdd[]) {
-  await SecureStore.setItemAsync(
-    listKey(forOwner),
-    JSON.stringify(list.map((entry) => entry.key)),
-  );
+  return loaded;
 }
 
 // --- The owner ----------------------------------------------------------------
@@ -172,28 +217,21 @@ export function confirmOwner(id: string): Promise<void> {
       owner = id;
       entries = await readEntries(id);
       if (previous && carried.length > 0) {
+        const moved = carried.map((e) => e.key);
+        entries = [...entries.filter((e) => !moved.includes(e.key)), ...carried];
         try {
-          for (const entry of carried) {
-            await SecureStore.setItemAsync(
-              entryKey(id, entry.key),
-              JSON.stringify(entry),
-            );
-          }
-          entries = [
-            ...entries.filter((e) => !unconfirmedKeys.includes(e.key)),
-            ...carried,
-          ];
-          await writeList(id, entries);
-          const left = (await readEntries(previous)).filter(
-            (e) => !unconfirmedKeys.includes(e.key),
-          );
-          await writeList(previous, left);
-          for (const entry of carried) {
-            await SecureStore.deleteItemAsync(entryKey(previous, entry.key));
+          for (const entry of carried) await writeEntry(id, entry);
+          await editKeys(id, (keys) => [
+            ...keys.filter((k) => !moved.includes(k)),
+            ...moved,
+          ]);
+          await editKeys(previous, (keys) => keys.filter((k) => !moved.includes(k)));
+          for (const key of moved) {
+            await SecureStore.deleteItemAsync(entryKey(previous, key));
           }
         } catch {
-          // Kept in memory for this run under the right user; Add's own copy
-          // of the key protects against a double create if it's retried.
+          // Kept in memory for this run under the right user; sending it keeps
+          // its key, so a copy left under the old user can't duplicate.
         }
       }
       emit();
@@ -232,28 +270,43 @@ export function releaseOwner(): Promise<void> {
 // --- Queueing -----------------------------------------------------------------
 
 /**
- * Queues an Add whose request never reached the server. False when it can't
+ * Queues an Add whose request failed without an answer. False when it can't
  * be kept (no known user, or storage refused it): the caller then shows the
- * usual offline message instead of promising a sync.
+ * usual offline message instead of promising a sync. `mayHaveLandedAt`: when
+ * a request with this key may first have reached the server, if it may have.
  */
-export function enqueueAdd(input: SubscriptionInput, key: string): Promise<boolean> {
+export function enqueueAdd(
+  input: SubscriptionInput,
+  key: string,
+  mayHaveLandedAt?: number,
+): Promise<boolean> {
   return serial(async () => {
     const forOwner = owner;
     if (!forOwner) return false;
-    const entry: QueuedAdd = { key, input };
-    // The same key again (a retry of the same save) replaces, never duplicates.
-    const next = [...entries.filter((e) => e.key !== key), entry];
+    // The same key again (a retry of the same save) replaces, never duplicates,
+    // and keeps the earliest time it may have landed.
+    const before = entries.find((e) => e.key === key);
+    const landed = [before?.mayHaveLandedAt, mayHaveLandedAt].filter(
+      (t): t is number => t !== undefined,
+    );
+    const entry: QueuedAdd = {
+      key,
+      input,
+      ...(landed.length > 0 ? { mayHaveLandedAt: Math.min(...landed) } : {}),
+    };
     try {
       // Entry first, then the list, so the list never names a missing entry
       // for long; readEntries skips one if the app stops in between.
-      await SecureStore.setItemAsync(entryKey(forOwner, key), JSON.stringify(entry));
-      await writeList(forOwner, next);
+      await writeEntry(forOwner, entry);
+      await editKeys(forOwner, (keys) => (keys.includes(key) ? keys : [...keys, key]));
     } catch {
       return false;
     }
     if (owner !== forOwner) return false;
     if (!ownerConfirmed && !unconfirmedKeys.includes(key)) unconfirmedKeys.push(key);
-    entries = next;
+    entries = before
+      ? entries.map((e) => (e.key === key ? entry : e))
+      : [...entries, entry];
     emit();
     return true;
   });
@@ -261,29 +314,32 @@ export function enqueueAdd(input: SubscriptionInput, key: string): Promise<boole
 
 function removeEntry(forOwner: string, key: string): Promise<void> {
   return serial(async () => {
-    const next = entries.filter((e) => e.key !== key);
     try {
-      // List first: an entry with no list item is never read again.
-      await writeList(forOwner, next);
+      // From the stored list, not this run's copy: after a sign-out mid-send,
+      // memory is empty but the user's other entries are still stored.
+      await editKeys(forOwner, (keys) => keys.filter((k) => k !== key));
       await SecureStore.deleteItemAsync(entryKey(forOwner, key));
     } catch {
       // If it stays stored, a later send gets the server's saved copy back
       // (same key), so it still can't duplicate.
     }
     if (owner === forOwner) {
-      entries = next;
+      entries = entries.filter((e) => e.key !== key);
       emit();
     }
   });
 }
 
-function markRejected(forOwner: string, entry: QueuedAdd): Promise<void> {
+/** Removes one of the current user's entries (Add saved or closed a Fix draft). */
+export function dropEntry(key: string): Promise<void> {
+  return owner ? removeEntry(owner, key) : Promise.resolve();
+}
+
+/** Saves a changed entry (rejected, or the time it was first sent). */
+function updateEntry(forOwner: string, entry: QueuedAdd): Promise<void> {
   return serial(async () => {
     try {
-      await SecureStore.setItemAsync(
-        entryKey(forOwner, entry.key),
-        JSON.stringify(entry),
-      );
+      await writeEntry(forOwner, entry);
     } catch {
       // Kept in memory for this run at least; Fix still works.
     }
@@ -317,35 +373,54 @@ export function flushOutbox(confirmedOwner: string): Promise<FlushResult> {
     try {
       // Waits for any pending storage write (an enqueue, a confirm) first.
       await serial(async () => undefined);
-      for (const entry of [...entries]) {
+      const batch = [...entries];
+      for (const entry of batch) {
         // Signed out or switched user mid-pass: stop at once.
-        if (owner !== confirmedOwner) return { outcomes, retryLater: false };
+        if (owner !== confirmedOwner) return { outcomes, retryLater: false, more: false };
         if (entry.rejected) continue;
+        let sending = entry;
+        const reject = async (rejection: Rejection) => {
+          const rejected: QueuedAdd = { ...sending, rejected: rejection };
+          await updateEntry(confirmedOwner, rejected);
+          outcomes.push({ kind: 'rejected', entry: rejected });
+        };
+        // The server may have forgotten this key: resending could duplicate.
+        if (
+          entry.mayHaveLandedAt !== undefined &&
+          Date.now() - entry.mayHaveLandedAt > KEY_SAFE_MS
+        ) {
+          await reject({ message: UNSURE_MESSAGE(entry.input.name) });
+          continue;
+        }
+        // Remember, before sending, that this key may now reach the server.
+        if (entry.mayHaveLandedAt === undefined) {
+          sending = { ...entry, mayHaveLandedAt: Date.now() };
+          await updateEntry(confirmedOwner, sending);
+        }
         try {
-          const saved = await createSubscription(entry.input, entry.key);
+          const saved = await createSubscription(sending.input, sending.key);
           await removeEntry(confirmedOwner, entry.key);
-          outcomes.push({ kind: 'synced', entry, saved });
+          outcomes.push({ kind: 'synced', entry: sending, saved });
         } catch (error) {
           if (error instanceof ApiError && error.code === 'idempotency_key_reused') {
             // This key already made a subscription, from an earlier try with
             // a different form (07 §9's timed-out save). That one stands.
             await removeEntry(confirmedOwner, entry.key);
-            outcomes.push({ kind: 'alreadyAdded', entry });
+            outcomes.push({ kind: 'alreadyAdded', entry: sending });
             continue;
           }
-          if (isTransient(error)) return { outcomes, retryLater: true };
-          const rejected: QueuedAdd = {
-            ...entry,
-            rejected: {
-              message: error instanceof ApiError ? error.message : String(error),
-              fields: error instanceof ApiError ? error.fields : undefined,
-            },
-          };
-          await markRejected(confirmedOwner, rejected);
-          outcomes.push({ kind: 'rejected', entry: rejected });
+          if (isTransient(error)) return { outcomes, retryLater: true, more: false };
+          await reject({
+            message: error instanceof ApiError ? error.message : String(error),
+            fields: error instanceof ApiError ? error.fields : undefined,
+          });
         }
       }
-      return { outcomes, retryLater: false };
+      // Anything queued while this pass ran wasn't in its batch.
+      const sent = new Set(batch.map((e) => e.key));
+      const more =
+        owner === confirmedOwner && entries.some((e) => !e.rejected && !sent.has(e.key));
+      return { outcomes, retryLater: false, more };
     } finally {
       flushing = null;
     }
@@ -376,13 +451,13 @@ export function subscribeFix(listener: () => void): () => void {
 }
 
 /**
- * Add takes the draft into its form. It leaves the queue now: the form holds
- * it, and closing that form asks "Discard changes?" first.
+ * Add takes the draft into its form. It stays stored (and rejected, so never
+ * sent) until that form is saved or closed: Add then calls `dropEntry`. Killed
+ * mid-fix, the app offers it again on the next start.
  */
 export function takeFix(): QueuedAdd | null {
   const draft = fixDraft;
   fixDraft = null;
-  if (draft && owner) void removeEntry(owner, draft.key);
   emit();
   return draft;
 }

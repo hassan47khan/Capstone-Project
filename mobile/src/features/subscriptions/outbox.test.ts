@@ -14,8 +14,10 @@ import {
 } from './api';
 import {
   confirmOwner,
+  dropEntry,
   enqueueAdd,
   flushOutbox,
+  KEY_SAFE_MS,
   offerFix,
   outboxEntries,
   peekFix,
@@ -23,6 +25,7 @@ import {
   resetOutboxForTests,
   restoreOwner,
   takeFix,
+  UNSURE_MESSAGE,
 } from './outbox';
 
 jest.mock('./api', () => ({ createSubscription: jest.fn() }));
@@ -220,6 +223,7 @@ describe('sending', () => {
     ]);
     expect(result).toEqual({
       retryLater: false,
+      more: false,
       outcomes: [
         expect.objectContaining({ kind: 'synced', saved: saved('Netflix') }),
         expect.objectContaining({ kind: 'synced', saved: saved('Hulu') }),
@@ -242,7 +246,7 @@ describe('sending', () => {
   ])('%s: keeps everything in order and asks to retry', async (_, error) => {
     send.mockRejectedValueOnce(error);
     const result = await flushOutbox('usr_alex');
-    expect(result).toEqual({ outcomes: [], retryLater: true });
+    expect(result).toEqual({ outcomes: [], retryLater: true, more: false });
     expect(send).toHaveBeenCalledTimes(1); // Hulu waits its turn
     expect(names()).toEqual(['Netflix', 'Hulu']);
     expect(outboxEntries()[0]!.rejected).toBeUndefined();
@@ -269,6 +273,7 @@ describe('sending', () => {
       {
         key: 'k1',
         input: input('Netflix'),
+        mayHaveLandedAt: expect.any(Number),
         rejected: {
           message: 'validation_error message',
           fields: { billing_price: ['Too many decimals.'] },
@@ -319,7 +324,7 @@ describe('Fix', () => {
     await flushOutbox('usr_alex');
   });
 
-  it('hands over a rejected entry only, and taking it removes it from storage', async () => {
+  it('hands over a rejected entry only, once', () => {
     offerFix('k2'); // still waiting, not rejected
     expect(peekFix()).toBeNull();
 
@@ -328,8 +333,18 @@ describe('Fix', () => {
     expect(takeFix()?.rejected?.message).toBe('validation_error message');
     expect(peekFix()).toBeNull();
     expect(takeFix()).toBeNull();
+  });
 
-    await confirmOwner('usr_alex'); // storage writes run in order: the removal has landed
+  it('taking it keeps it stored until Add drops it, so a killed app still has it', async () => {
+    offerFix('k1');
+    takeFix();
+    await confirmOwner('usr_alex'); // storage writes run in order: all landed
+    restartApp(); // killed mid-fix
+    await restoreOwner();
+    expect(names()).toEqual(['Netflix', 'Hulu']);
+    expect(outboxEntries()[0]!.rejected).toBeDefined(); // and still never sent
+
+    await dropEntry('k1'); // Add saved it, or was closed
     restartApp();
     await restoreOwner();
     expect(names()).toEqual(['Hulu']);
@@ -339,5 +354,151 @@ describe('Fix', () => {
     offerFix('k1');
     await releaseOwner();
     expect(peekFix()).toBeNull();
+  });
+});
+
+describe('storage is the truth (review #213)', () => {
+  const storedList = async () =>
+    JSON.parse((await SecureStore.getItemAsync('subtrak.outbox.usr_alex')) ?? 'null');
+
+  it("signing out mid-send doesn't wipe the user's other stored saves", async () => {
+    await confirmOwner('usr_alex');
+    await enqueueAdd(input('Netflix'), 'k1');
+    await enqueueAdd(input('Hulu'), 'k2');
+    await enqueueAdd(input('Calm'), 'k3');
+    send.mockImplementationOnce(async (body) => {
+      await releaseOwner(); // signed out while the request was out
+      return saved(body.name);
+    });
+    await flushOutbox('usr_alex');
+
+    expect(await storedList()).toEqual(['k2', 'k3']); // only the sent one went
+    await confirmOwner('usr_alex');
+    expect(names()).toEqual(['Hulu', 'Calm']);
+  });
+
+  it('one unreadable entry is skipped, the rest load, and it stays stored', async () => {
+    await confirmOwner('usr_alex');
+    await enqueueAdd(input('Netflix'), 'k1');
+    await enqueueAdd(input('Hulu'), 'k2');
+    await SecureStore.setItemAsync('subtrak.outbox.usr_alex.k1', '{broken');
+    restartApp();
+    await restoreOwner();
+    expect(names()).toEqual(['Hulu']);
+
+    // Later changes keep the unreadable one in the stored list.
+    await enqueueAdd(input('Calm'), 'k3');
+    send.mockImplementation(async (body) => saved(body.name));
+    await flushOutbox('usr_alex');
+    expect(await storedList()).toEqual(['k1']);
+  });
+
+  it('an unreadable list is never overwritten: queueing fails safe instead', async () => {
+    await confirmOwner('usr_alex');
+    await enqueueAdd(input('Netflix'), 'k1');
+    await SecureStore.setItemAsync('subtrak.outbox.usr_alex', '{broken');
+    restartApp();
+    await restoreOwner();
+    expect(names()).toEqual([]);
+
+    expect(await enqueueAdd(input('Hulu'), 'k2')).toBe(false);
+    expect(await SecureStore.getItemAsync('subtrak.outbox.usr_alex')).toBe('{broken');
+  });
+
+  it.each([
+    ['an object', '{"k1":true}'],
+    ['not all keys', '["k1",2]'],
+  ])('a list that parses but is %s is never overwritten either', async (_, stored) => {
+    await confirmOwner('usr_alex');
+    await enqueueAdd(input('Netflix'), 'k1');
+    await SecureStore.setItemAsync('subtrak.outbox.usr_alex', stored);
+    restartApp();
+    await restoreOwner();
+    expect(await enqueueAdd(input('Hulu'), 'k2')).toBe(false);
+    expect(await SecureStore.getItemAsync('subtrak.outbox.usr_alex')).toBe(stored);
+  });
+
+  it("a storage error while reading the list doesn't empty it either", async () => {
+    await confirmOwner('usr_alex');
+    await enqueueAdd(input('Netflix'), 'k1');
+    restartApp();
+    (SecureStore.getItemAsync as jest.Mock)
+      .mockResolvedValueOnce('usr_alex') // the owner
+      .mockRejectedValueOnce(new Error('keychain locked')); // the list
+    await restoreOwner();
+    expect(names()).toEqual([]);
+    expect(await enqueueAdd(input('Hulu'), 'k2')).toBe(true); // the list reads fine now
+    expect(await storedList()).toEqual(['k1', 'k2']);
+  });
+});
+
+describe('the 24h rule (review #213)', () => {
+  const HOUR = 60 * 60 * 1000;
+  let now = Date.parse('2026-11-30T12:00:00Z');
+  beforeEach(async () => {
+    now = Date.parse('2026-11-30T12:00:00Z');
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    await confirmOwner('usr_alex');
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('may have landed over 23h ago: not sent, turned down with a "check your list" message', async () => {
+    await enqueueAdd(input('Netflix'), 'k1', now - KEY_SAFE_MS - 1);
+    await enqueueAdd(input('Hulu'), 'k2', now - KEY_SAFE_MS + HOUR);
+    send.mockImplementation(async (body) => saved(body.name));
+    const result = await flushOutbox('usr_alex');
+
+    expect(send.mock.calls).toEqual([[input('Hulu'), 'k2']]); // within 23h: same key
+    expect(result.outcomes.map((o) => o.kind)).toEqual(['rejected', 'synced']);
+    expect(outboxEntries()[0]!.rejected).toEqual({ message: UNSURE_MESSAGE('Netflix') });
+  });
+
+  it("never sent: no limit, however long it waited, and it's stamped before it goes", async () => {
+    await enqueueAdd(input('Netflix'), 'k1'); // queued with the phone offline
+    now += 5 * 24 * HOUR; // five days later
+    send.mockImplementationOnce(async (body) => {
+      const stored = JSON.parse(
+        (await SecureStore.getItemAsync('subtrak.outbox.usr_alex.k1')) ?? '{}',
+      );
+      expect(stored.mayHaveLandedAt).toBe(now); // recorded before the request
+      return saved(body.name);
+    });
+    const result = await flushOutbox('usr_alex');
+    expect(result.outcomes.map((o) => o.kind)).toEqual(['synced']);
+  });
+
+  it('a send that failed starts the clock: 23h later it is not resent', async () => {
+    await enqueueAdd(input('Netflix'), 'k1');
+    send.mockRejectedValueOnce(networkError()); // it may have landed
+    await flushOutbox('usr_alex');
+    now += KEY_SAFE_MS + 1;
+    send.mockClear();
+    await flushOutbox('usr_alex');
+    expect(send).not.toHaveBeenCalled();
+    expect(outboxEntries()[0]!.rejected?.message).toBe(UNSURE_MESSAGE('Netflix'));
+  });
+
+  it('queued again with the same key, it keeps the earliest time', async () => {
+    await enqueueAdd(input('Netflix'), 'k1', now - 2 * HOUR);
+    await enqueueAdd(input('Netflix'), 'k1', now);
+    await enqueueAdd(input('Netflix'), 'k1');
+    expect(outboxEntries()[0]!.mayHaveLandedAt).toBe(now - 2 * HOUR);
+  });
+});
+
+describe('queued during a pass (review #213)', () => {
+  it('says there is more to send', async () => {
+    await confirmOwner('usr_alex');
+    await enqueueAdd(input('Netflix'), 'k1');
+    send.mockImplementationOnce(async (body) => {
+      await enqueueAdd(input('Hulu'), 'k2');
+      return saved(body.name);
+    });
+    const result = await flushOutbox('usr_alex');
+    expect(result.more).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(names()).toEqual(['Hulu']);
   });
 });

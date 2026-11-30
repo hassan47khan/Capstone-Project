@@ -15,14 +15,20 @@
  *   As soon as the user is confirmed and the phone is online, and again on
  *   reconnect, on returning to the app, and whenever something is queued. If
  *   the server can't be reached while the phone says it's online, it tries
- *   again after 30s, 1, 2, then every 5 minutes.
+ *   again after 30s, 1, 2, then every 5 minutes. A pass starting for any
+ *   reason cancels a pending retry, and anything queued during a pass is sent
+ *   straight after it.
  *
- * What it says (one toast at a time; a rejection, which needs action, wins)
+ * What it says (one toast at a time)
  *   "Netflix synced." / "3 subscriptions synced."
  *   "Netflix was already added."  (an earlier try had landed)
  *   "Netflix couldn't be saved." + Fix: reopens Add with what was typed and
- *   the server's message. Shown once per app run; ignored, it shows again
- *   next time the app starts, so a turned-down save is never silently lost.
+ *   the server's message. A rejection needs action, so it wins: a "synced"
+ *   toast waits until the Fix toast has had its time on screen. Several
+ *   rejected: "2 subscriptions couldn't be saved." and Fix opens the first;
+ *   once that one is saved or closed, the next gets its own toast. One that's
+ *   ignored shows again next time the app starts, so a turned-down save is
+ *   never silently lost.
  */
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -85,8 +91,11 @@ export function SubscriptionOutbox() {
   const [nudge, setNudge] = useState(0);
   const failures = useRef(0);
   const sending = useRef(false);
-  // Rejected entries already shown this run.
+  // Rejected entries whose Fix toast was shown this run.
   const toldRejected = useRef(new Set<string>());
+  // When the last Fix toast went up, so a "synced" toast doesn't cover it.
+  const rejectedShownAt = useRef(0);
+  const laterToast = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // The session's lifetime: restore the queue, and forget its owner at the end.
   useEffect(() => {
@@ -115,13 +124,17 @@ export function SubscriptionOutbox() {
     return () => subscription.remove();
   }, []);
 
-  // A toast for rejected entries not shown yet this run. True if it showed one.
+  // A Fix toast for the next rejected entry. True if it showed one.
   const tellRejected = useCallback(
     (list: readonly QueuedAdd[]) => {
+      // One at a time: while the one already offered is still there (ignored,
+      // or open in Add), wait. It leaves the queue once saved or closed.
+      if (list.some((e) => e.rejected && toldRejected.current.has(e.key))) return false;
       const fresh = list.filter((e) => e.rejected && !toldRejected.current.has(e.key));
       const first = fresh[0];
       if (!first) return false;
-      fresh.forEach((e) => toldRejected.current.add(e.key));
+      toldRejected.current.add(first.key);
+      rejectedShownAt.current = Date.now();
       const name = first.input.name;
       toast.show(
         fresh.length === 1
@@ -153,18 +166,26 @@ export function SubscriptionOutbox() {
           void queryClient.invalidateQueries({ queryKey });
         }
       }
-      if (tellRejected(list)) return;
+      // A new rejection is shown first; "synced" below waits for its time.
+      tellRejected(list);
       const synced = outcomes.filter((o) => o.kind === 'synced');
       const already = outcomes.filter((o) => o.kind === 'alreadyAdded');
       if (synced.length + already.length === 0) return;
-      if (synced.length === 0 && already.length === 1) {
-        toast.show(OUTBOX_COPY.alreadyAdded(already[0]!.entry.input.name), 'neutral');
-      } else if (synced.length + already.length === 1) {
-        toast.show(OUTBOX_COPY.synced(synced[0]!.entry.input.name));
-      } else {
-        // Already-added ones are in the list now too, so they count as synced.
-        toast.show(OUTBOX_COPY.syncedMany(synced.length + already.length));
-      }
+      const show = () => {
+        if (synced.length === 0 && already.length === 1) {
+          toast.show(OUTBOX_COPY.alreadyAdded(already[0]!.entry.input.name), 'neutral');
+        } else if (synced.length + already.length === 1) {
+          toast.show(OUTBOX_COPY.synced(synced[0]!.entry.input.name));
+        } else {
+          // Already-added ones are in the list now too, so they count as synced.
+          toast.show(OUTBOX_COPY.syncedMany(synced.length + already.length));
+        }
+      };
+      // Don't cover a Fix toast that's still up: wait for its time to pass.
+      const wait = rejectedShownAt.current + FIX_HOLD_MS - Date.now();
+      clearTimeout(laterToast.current);
+      if (wait > 0) laterToast.current = setTimeout(show, wait);
+      else show();
     },
     [queryClient, tellRejected, toast],
   );
@@ -186,6 +207,7 @@ export function SubscriptionOutbox() {
     return () => {
       mounted.current = false;
       clearTimeout(retryTimer.current);
+      clearTimeout(laterToast.current);
     };
   }, []);
 
@@ -193,6 +215,8 @@ export function SubscriptionOutbox() {
   useEffect(() => {
     if (!confirmed || !online || !waiting) return;
     sending.current = true;
+    // Sending now for whatever reason: a pending retry is no longer needed.
+    clearTimeout(retryTimer.current);
     // Joins the pass already running, if there is one.
     const pass = flushOutbox(confirmed);
     void pass.then((result) => {
@@ -208,6 +232,8 @@ export function SubscriptionOutbox() {
         retryTimer.current = setTimeout(() => setNudge((n) => n + 1), delay);
       } else {
         failures.current = 0;
+        // Queued during the pass: send it now rather than wait for a nudge.
+        if (result.more) setNudge((n) => n + 1);
       }
     });
   }, [confirmed, online, waiting, nudge, tellOutcomes]);

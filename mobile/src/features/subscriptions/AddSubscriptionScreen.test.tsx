@@ -5,6 +5,7 @@ import { NavigationContainer, useRoute } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { http, HttpResponse } from 'msw';
+import { onlineManager } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import { AccessibilityInfo, Button, PixelRatio, Text } from 'react-native';
 
@@ -1041,7 +1042,10 @@ describe('saving offline (07 §8, §9)', () => {
       `${SUCCESS_COPY.queuedTitle}. ${SUCCESS_COPY.queuedBody('Headspace')}`,
     );
     expect(keys).toHaveLength(1);
-    expect(outboxEntries()).toEqual([{ key: keys[0], input: HEADSPACE }]);
+    // The phone said it was online, so this request may itself have landed.
+    expect(outboxEntries()).toEqual([
+      { key: keys[0], input: HEADSPACE, mayHaveLandedAt: expect.any(Number) },
+    ]);
   });
 
   it('Add another after queuing starts a fresh form', async () => {
@@ -1095,6 +1099,51 @@ describe('saving offline (07 §8, §9)', () => {
     expect(outboxEntries()).toEqual([]);
   });
 
+  it('with the phone offline, it never reached the server: no 24h clock', async () => {
+    server.use(http.post('*/subscriptions', () => HttpResponse.error()));
+    await renderAdd();
+    await fillHeadspace();
+    await act(async () => {
+      onlineManager.setOnline(false);
+    });
+
+    await fireEvent.press(screen.getByTestId('add-save'));
+    await screen.findByTestId('add-success');
+    expect(outboxEntries()[0]!.mayHaveLandedAt).toBeUndefined();
+  });
+
+  it('a timed-out try, then offline: the clock starts at the timed-out try', async () => {
+    let now = Date.parse('2026-11-30T12:00:00Z');
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const realFetch = global.fetch;
+    let aborted = false;
+    jest.spyOn(global, 'fetch').mockImplementation((url, init) => {
+      if (init?.method === 'POST' && String(url).endsWith('/subscriptions')) {
+        if (!aborted) {
+          aborted = true;
+          return Promise.reject(
+            Object.assign(new Error('aborted'), { name: 'AbortError' }),
+          );
+        }
+        return Promise.reject(new TypeError('Network request failed'));
+      }
+      return realFetch(url, init);
+    });
+    await renderAdd();
+    await fillHeadspace();
+    const timedOutAt = now;
+    await fireEvent.press(screen.getByTestId('add-save'));
+    expect(await screen.findByTestId('add-form-error')).toHaveTextContent(
+      ADD_COPY.timeout,
+    );
+
+    now += 60 * 60 * 1000; // an hour later, with no connection
+    await fireEvent.press(screen.getByTestId('add-save'));
+    await screen.findByTestId('add-success');
+    expect(outboxEntries()[0]!.mayHaveLandedAt).toBe(timedOutAt);
+    jest.restoreAllMocks();
+  });
+
   it("with no confirmed user yet, it's the offline message too", async () => {
     await releaseOwner();
     server.use(http.post('*/subscriptions', () => HttpResponse.error()));
@@ -1123,8 +1172,10 @@ describe('saving offline (07 §8, §9)', () => {
       expect(screen.getByTestId('form-notes').props.value).toBe('Family plan');
       expect(screen.getByText('Use at most 2 decimal places.')).toBeOnTheScreen();
       expect(screen.queryByTestId('add-form-error')).toBeNull();
-      // The form holds it now: no longer queued, and not handed over twice.
-      await waitFor(() => expect(outboxEntries()).toEqual([]));
+      // Still stored until this form saves it or is closed; not handed over twice.
+      expect(outboxEntries()).toEqual([
+        expect.objectContaining({ key: 'k-old', rejected: expect.anything() }),
+      ]);
       expect(peekFix()).toBeNull();
     });
 
@@ -1140,7 +1191,8 @@ describe('saving offline (07 §8, §9)', () => {
         message: 'Check the price.',
         fields: { billing_price: ['Something was wrong.'] },
       });
-      await renderAdd();
+      const queryClient = createTestQueryClient();
+      await renderAdd(queryClient);
       await fireEvent.changeText(screen.getByTestId('form-price'), '11.99');
 
       await fireEvent.press(screen.getByTestId('add-save'));
@@ -1148,6 +1200,8 @@ describe('saving offline (07 §8, §9)', () => {
       expect(await screen.findByText(SUCCESS_COPY.title)).toBeOnTheScreen();
       expect(keys).toHaveLength(1);
       expect(keys[0]).not.toBe('k-old');
+      // Let the background refresh after a save land inside the test.
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     });
 
     it('a message with no field shows as the banner', async () => {
@@ -1170,14 +1224,58 @@ describe('saving offline (07 §8, §9)', () => {
       expect(screen.getByText('Use at most 2 decimal places.')).toBeOnTheScreen();
     });
 
-    it('pressed while typing something else: leaves the form alone, and waits', async () => {
+    it('pressed while typing something else: says so, and it opens on "Add another"', async () => {
       await renderAdd();
+      await fillHeadspace();
       await fireEvent.changeText(screen.getByTestId('form-name'), 'Calm');
       await act(async () => {
         await fixWaiting(HEADSPACE, { message: 'Check the price.' });
       });
       expect(screen.getByTestId('form-name').props.value).toBe('Calm');
-      expect(peekFix()?.input.name).toBe('Headspace');
+      expect(screen.getByTestId('add-fix-notice')).toHaveTextContent(
+        ADD_COPY.fixWaiting('Headspace'),
+      );
+
+      await fireEvent.press(screen.getByTestId('add-save')); // Calm saves
+      await screen.findByTestId('add-success');
+      await fireEvent.press(screen.getByTestId('add-success-another'));
+      expect(screen.getByTestId('form-name').props.value).toBe('Headspace');
+      expect(screen.getByTestId('add-form-error')).toHaveTextContent('Check the price.');
+      expect(screen.queryByTestId('add-fix-notice')).toBeNull();
+    });
+
+    it('saved: the queued copy is dropped', async () => {
+      await fixWaiting(HEADSPACE, { message: 'Check the price.' });
+      await renderAdd();
+      await fireEvent.changeText(screen.getByTestId('form-price'), '11.99');
+      await fireEvent.press(screen.getByTestId('add-save'));
+      await screen.findByText(SUCCESS_COPY.title);
+      await waitFor(() => expect(outboxEntries()).toEqual([]));
+    });
+
+    it('saved offline again: queued under a new key, and the old copy dropped', async () => {
+      server.use(http.post('*/subscriptions', () => HttpResponse.error()));
+      await fixWaiting(HEADSPACE, { message: 'Check the price.' });
+      await renderAdd();
+      await fireEvent.changeText(screen.getByTestId('form-price'), '11.99');
+      await fireEvent.press(screen.getByTestId('add-save'));
+      await screen.findByTestId('add-success');
+      await waitFor(() => expect(outboxEntries()).toHaveLength(1));
+      expect(outboxEntries()[0]).toMatchObject({
+        input: { billing_price: '11.99' },
+      });
+      expect(outboxEntries()[0]!.key).not.toBe('k-old');
+      expect(outboxEntries()[0]!.rejected).toBeUndefined();
+    });
+
+    it('closed without saving: the user let it go, so it is dropped', async () => {
+      await fixWaiting(HEADSPACE, { message: 'Check the price.' });
+      await renderAdd();
+      expect(outboxEntries()).toHaveLength(1);
+      await act(async () => {
+        screen.unmount();
+      });
+      await waitFor(() => expect(outboxEntries()).toEqual([]));
     });
 
     it('pressed while showing a success: swaps it for the draft', async () => {
