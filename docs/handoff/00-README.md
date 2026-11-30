@@ -35,8 +35,8 @@ contained.
 | `07-subscriptions.md` | Epic C — add, detail, edit, history, cancel/delete | 01–04 | 3 | Ankit |
 | `08-analytics.md` | Epic D — spend over time, category breakdown | 01–04, 06 | 4 | Ankit |
 | `09-settings.md` | Epic E — settings, currency, timezone, notifications | 01–04 | 5 | Ankit |
-| `10-family.md` | Epic F — multi-user (**stretch; cut if behind**) | 01–04, 09 | 7 | Rafi |
-| `11-missing-screens.md` | Calendar, AI epic, empty/loading/error states | 01–04 | 6, 8 | Rafi |
+| `10-family.md` | Epic F — multi-user (**stretch; cut if behind**) | 01–04, 09 | 7 | Chris |
+| `11-missing-screens.md` | Calendar, AI epic, empty/loading/error states | 01–04 | 6, 8 | Chris |
 | `12-team-assignments.md` | Who builds what, Claude Code prompts, cross-person seams | all | — | — |
 
 Owners are `12 §1`; `04` moved to Chris on 2026-10-22. A ticked Definition of

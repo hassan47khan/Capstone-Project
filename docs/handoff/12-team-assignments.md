@@ -1,6 +1,7 @@
 # 12 — Team Assignments & Claude Code Playbook
 
-**Audience:** Hassan, Chris, Ankit, Rafi. Read §1–§4 together, then your own section.
+**Audience:** Hassan, Chris, Ankit. Read §1–§4 together, then your own section.
+(Reassigned 2026-11-29: `10`, `11` and `04 §6a` are Chris's — see §1.)
 **Source of truth order:** the spec files (`01`–`11`) > Figma > screenshots. If they
 disagree, follow the spec — every disagreement is already explained in the spec.
 
@@ -13,7 +14,32 @@ disagree, follow the spec — every disagreement is already explained in the spe
 | **Hassan** | `00`–`03` ✅ **done** | navigation shell (built) · gallery | none — reviews `04`, owns the generated TS client in `src/api` |
 | **Chris** | `04`, `05`, `06` | 8 auth screens · first-run · Home | **All of `04`:** models, money engine, seed, auth / subscription / analytics endpoints, OpenAPI schema |
 | **Ankit** | `07`, `08`, `09` | Add / Detail / Edit / History / Delete · Analytics · Settings, Currency, Confirm, Timezone, Notifications, Profile | none — consumes Chris's API |
-| **Rafi** | `10`, `11` | AI epic (ConnectEmail, ReviewExtraction, TrialShield, SharedPlans) · Calendar · system states · Family (stretch) | **`04 §6a`:** extraction pipeline, Gmail OAuth, trials, shared plans, eval harness |
+| **Chris** (`10`, `11`, `04 §6a`) | `10`, `11` | AI epic (ConnectEmail, ReviewExtraction, TrialShield, SharedPlans) · Calendar · system states · Family (stretch) | **`04 §6a`:** extraction pipeline, Gmail OAuth, trials, shared plans, eval harness |
+
+> **Changed 2026-11-29.** `10`, `11` and `04 §6a` moved to **Chris**. Nothing
+> else moved. The work itself is nearly all built
+> and merged — the AI epic (`11 §2`), Calendar (`11 §1`), the system-state
+> components and all of Family except its two admin screens — so this is mostly
+> a question of who now owns and reviews it, not who writes it.
+>
+> **Read this before planning anything else.** Chris now holds `04`, `04 §6a`,
+> `05`, `06`, `10`, `11` and `src/navigation`: the contract everyone mocks
+> against, both backends, the auth screens, Home, Calendar and the graded AI
+> epic. That is every part of the project except Hassan's foundations
+> (`00`–`03`, `src/api`) and Ankit's `07`–`09`. Risk 1 in §2 was already that
+> whoever holds `04` is on everyone's critical path; it now says more than it
+> used to.
+>
+> *What this simplifies:* three of the seams in §2.4 had two owners and are now
+> one person's — Settings rows → Shared plans / Connected email, the
+> Trial AlertCard on Home, and the Analytics AI-insight card. A seam inside one
+> head needs no agreement, but it also gets no second opinion, so those are
+> worth naming in review rather than assuming.
+>
+> *What to re-decide:* §2.3's advice to do AI first and Family last was written
+> for someone holding only `10` and `11`. Family's two remaining screens
+> (`10 §3.2`, `§3.7`) are the obvious thing to cut now — `10`'s own preamble
+> recommends it, and `11 §2` is finished.
 
 > **Changed 2026-10-22.** `04` moved from Hassan to Chris. Everything else is
 > as originally proposed: `04 §6a` stays with Rafi, `src/api` stays with Hassan,
@@ -49,14 +75,14 @@ Phase 6 (AI) is the graded requirement; Family (`10`) is cut first.
    each:
    1. **API contract freeze:** the OpenAPI schema and generated TS client with
       mocked responses from the canonical dataset, *before* the endpoints work.
-      Hassan, Ankit and Rafi build against the mock. This comes **first**: the
+      Hassan and Ankit build against the mock. This comes **first**: the
       money engine is already merged, and endpoints unblock nobody new.
    2. Real endpoints behind the same contract.
    3. `02` batch B when the screens that need it arrive.
 2. ~~**Chris's `03` needs Hassan's `01` and the TabBar from `02`.**~~ Spent:
    `01`, `02` and `03` are all merged, and Hassan built `03` himself on the
    React Navigation setup from Phase 0.
-3. **Rafi holds the graded requirement and a stretch goal.** Do AI first (`11 §2`),
+3. **Chris holds the graded requirement and a stretch goal.** Do AI first (`11 §2`),
    Calendar second (`11 §1`), the system-state verification pass (`11 §3`) at the
    end, Family (`10`) only if everything else is green. The shared state components
    (Skeleton, EmptyState, Toast, ErrorBoundary) are built by Hassan in `02`, so
@@ -69,12 +95,12 @@ Phase 6 (AI) is the graded requirement; Family (`10`) is cut first.
 | Route tree | Chris | everyone | `03 §1`; others register screens in their tab's stack file, not by editing the root navigator |
 | OpenAPI schema | Chris | Hassan | `backend/schema.yml`; Chris freezes the shapes, Hassan regenerates and commits `src/api` from them |
 | API client | Hassan | everyone | generated TS client; no `fetch()` in screens. Never hand-edited — it is regenerated from Chris's schema |
-| Settings rows for Shared plans / Connected email | Ankit builds the rows | Rafi builds the destinations | route names `SharedPlans`, `ConnectEmail`; stubs until Rafi merges |
-| Trial AlertCard on Home | Chris builds the card | Rafi supplies `GET /trials` and TrialShield | `06 §2.4`, `11 §2.5`; hidden until the endpoint exists |
-| Analytics AI-insight card | Ankit renders it | Rafi supplies `GET /analytics/insight` (grounded text) | `08 §2.0`; hide the card until it exists |
-| Trial exclusion from totals | Chris | Rafi, Ankit, Hassan | `04 §6a`; totals never include active trials |
+| Settings rows for Shared plans / Connected email | Ankit builds the rows | Chris owns the destinations | route names `SharedPlans`, `ConnectEmail`; both sides are built and merged |
+| Trial AlertCard on Home | Chris builds the card | Chris supplies `GET /trials` and TrialShield | `06 §2.4`, `11 §2.5`; no longer a seam — one owner, so no second opinion either |
+| Analytics AI-insight card | Ankit renders it | Chris supplies `GET /analytics/insight` (grounded text) | `08 §2.0`; both sides are built |
+| Trial exclusion from totals | Chris | Ankit, Hassan | `04 §6a`; totals never include active trials |
 | Category percentages | Chris (the engine) | Chris (`06`), Ankit (`08`) | `04 §4.3`; the API returns integers summing to 100 — neither screen rounds its own |
-| Family currency / settings | Ankit (`09`) | Rafi (`10`) | `10` reuses `SelectCurrency`, `NotificationRules` |
+| Family currency / settings | Ankit (`09`) | Chris (`10`) | `10` reuses `SelectCurrency`, `NotificationRules`; only `10 §3.2`/`§3.7` are left, and cutting them is the recommendation |
 
 5. **One Figma source.** Use the newer file `IKYivyJtmBYzJNQ7g8qPGc` for every
    screen **except Home**, whose frame (`4:2901`) exists only in the original
@@ -93,9 +119,9 @@ mobile/src/components/       (Hassan)
 mobile/src/navigation/       (Chris)
 mobile/src/screens/auth|home                     (Chris)
 mobile/src/screens/subscriptions|analytics|settings   (Ankit)
-mobile/src/screens/ai|calendar|family            (Rafi)
+mobile/src/screens/ai|calendar|family            (Chris)
 mobile/src/api/              generated client (Hassan)
-backend/                     Chris (04) · Rafi (04 §6a, in apps/ai, apps/sharing)
+backend/                     Chris (04 and 04 §6a)
 ```
 
 - Branches: `feat/<epic>-<screen>` (for example `feat/home-spend-card`). One PR per
@@ -249,7 +275,7 @@ wrong.
 
 On `06`: the stale Home draft `113:641` in the newer file is **not** the design.
 Home's total must equal **$129.20** with seed data. The trial AlertCard
-(`06 §2.4`) is hidden until Rafi's `GET /trials` exists. Show "Add subscription"
+(`06 §2.4`) is hidden until `GET /trials` exists (now Chris's own). Show "Add subscription"
 only through the FAB. Building Home on your own endpoints is the one place where
 owning both sides can hide a contract bug — if Home needs something the OpenAPI
 schema does not already describe, change the schema first.
@@ -296,13 +322,17 @@ reuse his CategoryCard rather than building a second one.
 **Watch-outs:** Delete and Analytics copy changed from the prototype — read the
 Departures tables first. The Analytics frame still shows $98.47 and Adobe $59.99;
 both are wrong against the dataset (`08 §2.0`). Settings needs rows for
-**Shared plans** and **Connected email** that open Rafi's screens (stub them).
+**Shared plans** and **Connected email** that open those screens (Chris's; both built).
 Analytics must not round the category percentages — `04 §4.3` has the API
 returning integers that already sum to 100.
 
 ---
 
-# Rafi — `10`, `11`
+# `10`, `11` — Chris
+
+> Reassigned 2026-11-29; kept as written for the reasoning and the ordering.
+> Almost all of this is built and merged. What remains is Family's two admin
+> screens (`10 §3.2`, `§3.7`), which are the obvious cut.
 
 **Order:** AI first. Calendar second. States pass third. Family only if all else is
 green — it is the largest backend surface and is not graded (`10` preamble).

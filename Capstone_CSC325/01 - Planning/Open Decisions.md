@@ -22,6 +22,7 @@ itself the first thing to fix.
 | Appearance source (2026-10-19) | The Figma file `kyUS7F8bg4x7GpcPEF4UDN` replaces the PDF prototype. |
 | Email provider (2026-10-25) | Resend, chosen by Hassan. Carries verify-email, password reset and the shared-plan "Remind" mail (`04 §5`, `11 §2.6`). The API key lives in the gitignored `backend/.env`, never in the repo. Not wired yet: `backend/` mail sending is slice 3 (Chris). Open sub-question: send from `onboarding@resend.dev` (own address only) or verify a domain before the demo. |
 | Hosted database (2026-10-25) | MongoDB Atlas cluster `subtrak` with an IP allowlist, set up by Hassan. Connection string is `MONGODB_URI` in `backend/.env`. Local dev and CI still use the Docker replica set. |
+| Slice owners (2026-11-29) | `10`, `11` and `04 §6a` move from Rafi to Chris; nothing else moved. See the [[Open Decisions#2026-11-29 Rafi's slices move to Chris|2026-11-29 decision record]]. The 2026-10-22 row above is left as written — it records what was true then. |
 | Settings endpoint path (2026-11-29) | `GET`/`PATCH /me/settings`, chosen by Hassan; `PATCH /me` stays profile-only. **Needs Chris's confirmation** as the `04` owner — see the [[Open Decisions#2026-11-29 Where display settings live|2026-11-29 decision record]]. |
 | Push transport (2026-11-29) | Expo Push Service, as the spec recommended. EAS project `@khanh047s-team/khanh047` and a Firebase project for `edu.csc325.subtrak` now exist, so US-13 is unblocked; no push has reached a real phone yet. |
 
@@ -172,3 +173,37 @@ decisions: time zone offsets are computed server-side (Hermes ships a cut-down
 ICU, so `Intl` with a `timeZone` disagrees with Jest), and a currency switch is
 previewed through `GET /analytics/summary?currency=` rather than recomputed on
 the client, which would be a cent out.
+
+
+### 2026-11-29 `10`, `11` and `04 §6a` move to Chris
+
+`10`, `11` and `04 §6a` — the AI epic, Calendar, the system-state pass, Family,
+and the extraction/Gmail/trials/shared-plans backend — move from Rafi to Chris.
+Nothing else moved: `src/api` stays Hassan's and `07`–`09` stay Ankit's.
+
+**Why this is less disruptive than it sounds.** Almost all of it is built and
+merged: `11 §2` (the graded AI epic) including the eval suite, `11 §1`
+(Calendar), the `11 §3` state components, and every part of `10` except its two
+admin screens. So this is mainly a question of who owns and reviews that code,
+not who writes it.
+
+**Why it still needs watching.** Chris now holds `04`, `04 §6a`, `05`, `06`,
+`10`, `11` and `src/navigation` — the contract everyone mocks against, both
+backends, the auth screens, Home, Calendar and the graded requirement. Risk 1
+in `12 §2` was already that whoever holds `04` sits on everyone's critical
+path; that is now true of nearly the whole project. Two consequences worth
+planning around:
+
+- **Three seams collapsed into one person.** Settings rows → Shared plans /
+  Connected email, the Trial AlertCard on Home, and the Analytics AI-insight
+  card each had two owners. A seam inside one head needs no agreement,
+  but it gets no second opinion either, so those are worth naming explicitly in
+  review.
+- **Review capacity is now the constraint, not authorship.** `main` takes one
+  approval and nobody can approve their own work, so with three people the
+  practical reviewers for any given pull request are one or two.
+
+**The obvious cut.** Family's two remaining screens (`10 §3.2` Family settings,
+`§3.7` Currency & billing). `10`'s own preamble recommends cutting Family, it
+is not graded, and `11 §2` — the thing it said to spend the time on — is
+finished. There is a row for this in *Still open* above.

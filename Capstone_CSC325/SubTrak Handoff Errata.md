@@ -55,7 +55,7 @@ holds: TanStack Query, TypeScript strict, simplejwt, and tokens through
       11 §2.6). It's a single screen and neither route exists. The comment in
       `TabNavigator.tsx` treats `SharedPlanScreen` as Family (handoff 10,
       stretch) and leaves it unregistered on purpose. That mixes up two things:
-      SharedPlans belongs to the AI epic (graded, Rafi, 12), and only Family is a
+      SharedPlans belongs to the AI epic (graded, Chris, 12), and only Family is a
       stretch goal. Rename the screen to `SharedPlans` when it gets registered.
 - [ ] **ReviewExtraction is missing from the modal group** (11 §2.4).
       `features/extraction/` contains only an `index.ts`.

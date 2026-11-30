@@ -5,7 +5,7 @@
  *   Display        Currency ("USD ($)"), Time Zone, Date Format
  *   Notifications  one row into Notification Rules: no inline toggles
  *   Account        Profile ({display name}), Sign Out (confirm sheet)
- *   Connections    Shared plans, Connected email (11 §2.3, §2.6; Rafi's screens),
+ *   Connections    Shared plans, Connected email (11 §2.3, §2.6; Chris's screens),
  *                  Family (handoff 10)
  *   Developer      the component gallery, dev builds only
  *

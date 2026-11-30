@@ -12,6 +12,13 @@ goes stale fast — check the dates and the PR list before trusting a row.
 
 Written 2026-11-29 after an audit of handoffs `01`–`12` against `main`.
 
+**Ownership change, same day:** `10`, `11` and `04 §6a` moved to Chris.
+Recorded in root `CLAUDE.md`, `12 §1` and
+[[Open Decisions#2026-11-29 10, 11 and 04 §6a move to Chris]]. Almost all of
+that work is already built and merged, so what moved is ownership and review,
+not a backlog — but it does leave Chris holding everything except Hassan's
+`00`–`03`/`src/api` and Ankit's `07`–`09`.
+
 ## Open pull requests
 
 | PR | What | Author | State |
@@ -42,6 +49,24 @@ someone other than Hassan approves them. Both are green on every check.
   under the 44pt touch minimum once a user has 7+ categories, because nothing
   caps the list and `06 §2.3` asks for the tail to be grouped into "Other".
 
+**Now also yours (`10`, `11`, `04 §6a`):**
+
+- **Gmail "Reconnect" is built** (`11 §2.8`). The backend already marked a
+  withdrawn grant revoked — its own comment said *"so Settings can show
+  Reconnect"* — but there was no endpoint to ask, so nothing could. #215 adds
+  `GET /integrations/gmail` with three states (never connected, connected,
+  withdrawn) and wires both Settings and Connect email. The folders are
+  `features/extraction`, `features/sharing` and `backend/extraction`.
+- **Family is all but done, and the recommendation is to leave it cut.**
+  Everything in `10` is built except the two admin screens (`§3.2` Family
+  settings, `§3.7` Currency & billing). `10` opens by recommending Family be
+  cut in favour of `11 §2`, which is finished. There is an Open Decisions row
+  asking the team to make that official.
+- **Three seams are now inside your own head** — Settings rows → Shared plans /
+  Connected email, the Trial AlertCard on Home, and the Analytics AI-insight
+  card. Each had a second owner before. No agreement needed any more, but no
+  second opinion either, so worth calling out in review.
+
 ### Ankit
 
 - **#213 has changes requested, and one finding is data loss.** Signing out or
@@ -58,19 +83,6 @@ someone other than Hassan approves them. Both are green on every check.
   [[Open Decisions]], where that row is now flagged overdue.
 - **Subscription detail gained "Split this plan"** (`11 §2.6`), hidden once a
   subscription is cancelled.
-
-### Rafi
-
-- **Gmail "Reconnect" is built** (`11 §2.8`). The backend already marked a
-  withdrawn grant revoked — its own comment said *"so Settings can show
-  Reconnect"* — but there was no endpoint to ask, so nothing could. #215 adds
-  `GET /integrations/gmail` with three states (never connected, connected,
-  withdrawn) and wires both Settings and Connect email. Your folders:
-  `features/extraction`, `features/sharing`, `backend/extraction`.
-- **Family is all but done and probably should stay cut.** Everything in `10`
-  is built except the two admin screens (`§3.2` Family settings, `§3.7`
-  Currency & billing). `10` opens by recommending it be cut in favour of
-  `11 §2`, which is finished. There is now an Open Decisions row for it.
 
 ### Everyone
 
@@ -120,6 +132,13 @@ describes only `main`. What will need saying:
   timers, so a loaded worker finished the 300ms draw before the assertion and
   the run went red naming a different suite each time. If you saw random
   failures this month, that was it.
+
+**Two ownership lines in [[Repo State]] are now wrong** and need fixing in the
+same rewrite: the Backend row still assigns the `04 §6a` endpoints to Rafi
+(they are Chris's, and they no longer answer from `backend/mocks.py` either —
+that file is gone), and the note predates both slice-owner changes. Those lines
+were left alone deliberately: Repo State describes `main` and is the merger's
+to rewrite.
 
 Repo State also still carries a backlog of merged-but-unwritten-up PRs
 (#200–#202, #208, #209 and others). Whoever next rewrites it should clear that

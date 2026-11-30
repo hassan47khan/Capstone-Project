@@ -21,8 +21,9 @@ React Navigation 7 · React Native StyleSheet with tokens from `src/theme` · Ta
 6. No hardcoded colors, sizes or spacing outside `01` tokens.
 
 ## Ownership
-Hassan: `src/theme`, `src/components`, `src/api` · Chris: `src/navigation`, auth screens, Home, `backend/` (04) · Ankit: subscriptions, analytics, settings · Rafi: ai, calendar, family, `04 §6a` backend.
-Changed 2026-10-22: `04` moved to Chris; nothing else moved (`12 §1`, and the decision record in `Capstone_CSC325/01 - Planning/Open Decisions.md`).
+Hassan: `src/theme`, `src/components`, `src/api` · Chris: `src/navigation`, auth screens, Home, `backend/` (04 and `04 §6a`), ai, calendar, family · Ankit: subscriptions, analytics, settings.
+Changed 2026-10-22: `04` moved to Chris; nothing else moved.
+Changed 2026-11-29: `10`, `11` and `04 §6a` (ai, calendar, family, sharing, extraction) moved to Chris. That leaves Chris holding everything except Hassan's `00`–`03`/`src/api` and Ankit's `07`–`09` — worth remembering before assigning anything new. Both changes are in `12 §1` with their reasoning, and in the decision records in `Capstone_CSC325/01 - Planning/Open Decisions.md`.
 Need a change in someone else's folder? Stop and ask.
 
 ## Commands

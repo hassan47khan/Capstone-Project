@@ -13,10 +13,13 @@ Capstone project, CSC 325.
 | Hassan Khan | Project Manager; Scrum Master (Sprint 0) |
 | Christian Pivaral | Scrum Master (current); DevOps |
 | Ankit Dhakal | Product Owner |
-| Ahmed Rafi | DevOps |
 
-> **Vertical slice owners — Pending.** Per-sprint vertical slice owners are not yet assigned.
-> Record them here once the team agrees.
+> **Vertical slice owners.** Hassan: `00`–`03` and the generated API client in
+> `mobile/src/api`. Chris: `04` and `04 §6a` (the whole backend), `05`, `06`,
+> `10`, `11`, and `mobile/src/navigation`. Ankit: `07`–`09`.
+> `docs/handoff/12-team-assignments.md` §1 is the full table with the reasoning
+> for each change; the dated decision records are in
+> `Capstone_CSC325/01 - Planning/Open Decisions.md`.
 
 ## Project Status
 
