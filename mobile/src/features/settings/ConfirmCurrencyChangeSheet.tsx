@@ -21,6 +21,12 @@
  * On confirm, every total on every screen is now in a different currency, so
  * `settingsWriteInvalidations` sweeps the analytics and subscription caches
  * rather than just this screen's (queryKeys.ts).
+ *
+ * Closing is blocked while the save is in flight
+ *   `goBack` lives in the `mutate` call rather than the mutation's options, so
+ *   it cannot fire after the sheet has gone and pop the screen underneath as
+ *   well; and the sheet is undismissable mid-save, so there is no window in
+ *   which Cancel and a landing response both try to close something.
  */
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,10 +34,11 @@ import { ArrowRight } from 'lucide-react-native';
 import { Text, View } from 'react-native';
 
 import { analyticsApi, meApi } from '@/api/endpoints';
-import { formatMoney } from '@/api/format';
+import { formatDateLong, formatMoney } from '@/api/format';
 import { queryKeys, settingsWriteInvalidations } from '@/api/queryKeys';
 import type { Money } from '@/api/types';
 import { BottomSheet, Button, ErrorState, Skeleton, useToast } from '@/components';
+import { localToday } from '@/features/subscriptions/today';
 import type { AppStackParamList } from '@/navigation/types';
 import { makeStyles, radius, sizes, spacing, useTheme } from '@/theme';
 
@@ -52,6 +59,19 @@ export const CURRENCY_CHANGE_COPY = {
   stale: (asOf: string) => `Using exchange rates from ${asOf}.`,
   spoken: (from: string, to: string) => `Changing from ${from} to ${to}.`,
 } as const;
+
+/**
+ * Whether the rates behind the preview are old enough to say so (09 §8).
+ *
+ * The spec's threshold is 24 hours, but `rates_as_of` is a calendar date, not
+ * an instant — the finest answer the server gives. So "dated before today" is
+ * the honest reading of it: a rate still dated today is the current one, and
+ * anything earlier is at least yesterday's. ISO dates compare as text, which
+ * is why no Date is built here (`parseDateOnly` in format.ts says why).
+ */
+export function ratesAreStale(asOf: string | null, today: string): boolean {
+  return asOf !== null && asOf < today;
+}
 
 export function ConfirmCurrencyChangeSheet() {
   const navigation = useNavigation();
@@ -74,7 +94,6 @@ export function ConfirmCurrencyChangeSheet() {
     mutationFn: () => meApi.updateSettings({ currency: target }),
     onSuccess: async (saved) => {
       queryClient.setQueryData(queryKeys.settings.detail(), saved);
-      navigation.goBack();
       // Every converted figure in the cache is now in the old currency.
       await Promise.all(
         settingsWriteInvalidations.map((queryKey) =>
@@ -85,13 +104,31 @@ export function ConfirmCurrencyChangeSheet() {
     onError: () => toast.show(CURRENCY_CHANGE_COPY.saveFailed, 'neutral'),
   });
 
+  // Closing is the one thing that must not outlive the sheet, so it rides on
+  // the call and not the mutation: react-query skips a call's own callbacks
+  // once the component that made it has unmounted.
+  const confirm = () => save.mutate(undefined, { onSuccess: () => navigation.goBack() });
+
+  const close = () => {
+    if (save.isPending) return;
+    navigation.goBack();
+  };
+
   const from = current.data?.display_currency;
   const failed = current.isError || preview.isError;
+  // The date of the rates behind the preview, only when it is worth saying.
+  const staleAsOf =
+    preview.data && ratesAreStale(preview.data.rates_as_of, localToday())
+      ? preview.data.rates_as_of
+      : null;
 
   return (
     <BottomSheet
       visible
-      onClose={() => navigation.goBack()}
+      onClose={close}
+      // A save in flight: the backdrop and the back button stop closing it,
+      // so the response has a sheet to land in.
+      dismissible={!save.isPending}
       title={CURRENCY_CHANGE_COPY.title}
       testID="confirm-currency"
     >
@@ -130,9 +167,17 @@ export function ConfirmCurrencyChangeSheet() {
 
           <Text style={styles.explainer}>{CURRENCY_CHANGE_COPY.body(target)}</Text>
 
+          {staleAsOf ? (
+            // 09 §8: an old rate is disclosed, never a blocker — the figure
+            // above is what the user would get, and they decide.
+            <Text style={styles.explainer} testID="confirm-currency-stale">
+              {CURRENCY_CHANGE_COPY.stale(formatDateLong(staleAsOf))}
+            </Text>
+          ) : null}
+
           <Button
             label={CURRENCY_CHANGE_COPY.confirm}
-            onPress={() => save.mutate()}
+            onPress={confirm}
             loading={save.isPending}
             // Nothing to confirm until both figures are in: the user would be
             // agreeing to a change they cannot see.
@@ -142,7 +187,8 @@ export function ConfirmCurrencyChangeSheet() {
           <Button
             label={CURRENCY_CHANGE_COPY.cancel}
             variant="secondary"
-            onPress={() => navigation.goBack()}
+            onPress={close}
+            disabled={save.isPending}
             testID="confirm-currency-cancel"
           />
         </View>

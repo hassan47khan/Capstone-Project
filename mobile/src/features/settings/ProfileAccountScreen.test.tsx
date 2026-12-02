@@ -21,6 +21,7 @@ import {
   ProfileAccountScreen,
   THEME_OPTIONS,
 } from './ProfileAccountScreen';
+import { StoredPreferences } from './StoredPreferences';
 
 const ME_URL = '*/me';
 const ALEX = mockProfiles.alex!;
@@ -58,15 +59,18 @@ function keepingClient(): QueryClient {
 }
 
 async function renderProfile(
-  { queryClient = keepingClient(), settle: wait = true } = {} as {
+  { queryClient = keepingClient(), settle: wait = true, storedTheme = false } = {} as {
     queryClient?: QueryClient;
     settle?: boolean;
+    /** Mounts StoredPreferences beside the screen, as App.tsx does. */
+    storedTheme?: boolean;
   },
 ) {
   client = queryClient;
   await tokenStore.setRefreshToken(`mock-refresh-${MOCK_EMAILS.full}`);
   await renderWithProviders(
     <SessionProvider>
+      {storedTheme ? <StoredPreferences /> : null}
       <NavigationContainer>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           <Stack.Screen name="SettingsMain" component={SettingsStub} />
@@ -325,6 +329,39 @@ describe('App theme', () => {
     expect(await screen.findByText(PROFILE_COPY.themeSaveFailed)).toBeOnTheScreen();
     expect(selectedTheme()).toEqual(['dark']);
     expect(colorOf('profile-name')).toBe(darkColors.text);
+  });
+
+  it('the last tap wins even when an earlier save answers last', async () => {
+    // Regression (#215 review): every save used to write its own response into
+    // settings.detail, and StoredPreferences followed that cache, so a slow Dark
+    // answer landing after Light pulled the app back to Dark — against the
+    // user's last choice, and against what the server then held.
+    let releaseFirst: (() => void) | undefined;
+    let pending = true;
+    server.use(
+      http.patch('*/me/settings', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        if (pending) {
+          pending = false;
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+        return HttpResponse.json({ ...mockSettings, ...body });
+      }),
+    );
+    await renderProfile({ storedTheme: true });
+
+    // Dark's answer is held back; Light's gets through.
+    await fireEvent.press(screen.getByTestId('profile-theme-dark'));
+    await fireEvent.press(screen.getByTestId('profile-theme-light'));
+    await waitFor(() => expect(selectedTheme()).toEqual(['light']));
+
+    await act(async () => releaseFirst?.());
+    await settle();
+
+    expect(selectedTheme()).toEqual(['light']);
+    expect(colorOf('profile-name')).toBe(lightColors.text);
   });
 
   it('System follows the phone (light here)', async () => {

@@ -15,9 +15,10 @@
  *   user west of Greenwich never sees the day shift (the spec's off-by-one).
  *
  * Display format
- *   02 says to follow the user's `date_format` setting (09 §1). That field does
- *   not exist in the API yet, so the default is the app's long style
- *   ("Oct 12, 2026") and a caller can pass `format`. TODO(09): read the setting.
+ *   02 says to follow the user's `date_format` setting (09 §1), and it now
+ *   does: `formatDateLong` reads the saved format (src/api/format.ts), which
+ *   StoredPreferences sets from `GET /me/settings`. A caller can still pass
+ *   `format` to override it.
  *
  * Design tokens
  *   box   FieldBox (identical to TextField)

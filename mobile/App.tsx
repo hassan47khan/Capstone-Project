@@ -11,8 +11,9 @@
  *   QueryClientProvider owns the server cache; the session's restore call uses it
  *   SessionProvider     installs the HTTP client's token hooks and decides
  *                       authenticated vs not
- *   StoredTheme         once authenticated, applies the saved App theme
- *                       (09 §6); needs a token, so it sits inside the session
+ *   StoredPreferences   once authenticated, applies the saved App theme and
+ *                       date format (09 §1, §6); needs a token, so it sits
+ *                       inside the session
  *   ToastProvider       floats toasts above everything, inside the safe area
  *   RootNavigator       reads that status to choose which stack to mount
  *
@@ -31,7 +32,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { queryClient } from '@/api/queryClient';
 import { ToastProvider } from '@/components';
-import { StoredTheme } from '@/features/settings/StoredTheme';
+import { StoredPreferences } from '@/features/settings/StoredPreferences';
 import { RootNavigator } from '@/navigation/RootNavigator';
 import { watchConnectivity } from '@/offline/connectivity';
 import { SessionProvider } from '@/session/SessionContext';
@@ -61,7 +62,7 @@ export default function App() {
         <QueryClientProvider client={queryClient}>
           <SessionProvider>
             <ToastProvider>
-              <StoredTheme />
+              <StoredPreferences />
               <ThemedStatusBar />
               <RootNavigator />
             </ToastProvider>

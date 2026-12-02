@@ -17,7 +17,7 @@ import { Pressable, Text } from 'react-native';
 
 import { SessionProvider } from '@/session/SessionContext';
 import { tokenStore } from '@/session/tokenStore';
-import { alexSummary, alexSummaryEur } from '@/test/contractFixtures';
+import { SEED_TODAY, alexSummary, alexSummaryEur } from '@/test/contractFixtures';
 import {
   MOCK_EMAILS,
   MOCK_RATES_PROVIDER,
@@ -30,6 +30,7 @@ import { server } from '@/test/server';
 import {
   CURRENCY_CHANGE_COPY,
   ConfirmCurrencyChangeSheet,
+  ratesAreStale,
 } from './ConfirmCurrencyChangeSheet';
 import {
   CURRENCY_COPY,
@@ -40,6 +41,13 @@ import {
 
 const ALEX = MOCK_EMAILS.full;
 const SETTINGS_URL = '*/me/settings';
+
+// The fixtures' rates are dated SEED_TODAY, so "today" is pinned there: left
+// on the real clock, every test below would run against a months-old rate.
+jest.mock('@/features/subscriptions/today', () => ({
+  localToday: () => '2026-10-01',
+  utcToday: () => '2026-10-01',
+}));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const Stack = createNativeStackNavigator<any>();
@@ -262,6 +270,47 @@ describe('the confirm sheet shows the real before and after (09 §3)', () => {
   });
 });
 
+describe('the age of the rates (09 §8)', () => {
+  it("counts a rate dated before today as stale, and today's as current", () => {
+    expect(ratesAreStale('2026-09-28', SEED_TODAY)).toBe(true);
+    expect(ratesAreStale(SEED_TODAY, SEED_TODAY)).toBe(false);
+    // Nothing to disclose when the server did not say.
+    expect(ratesAreStale(null, SEED_TODAY)).toBe(false);
+  });
+
+  it("says nothing about the age of today's rates", async () => {
+    await renderLoaded();
+
+    await fireEvent.press(screen.getByTestId('currency-row-EUR'));
+    await screen.findByTestId('confirm-currency-preview');
+
+    expect(screen.queryByTestId('confirm-currency-stale')).not.toBeOnTheScreen();
+  });
+
+  it('shows the age of an older rate, and still lets the user proceed', async () => {
+    const asOf = '2026-09-28';
+    server.use(
+      http.get('*/analytics/summary', ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.get('currency')
+            ? { ...alexSummaryEur, rates_as_of: asOf }
+            : alexSummary,
+        ),
+      ),
+    );
+    await renderLoaded();
+
+    await fireEvent.press(screen.getByTestId('currency-row-EUR'));
+    await screen.findByTestId('confirm-currency-preview');
+
+    expect(
+      await screen.findByText(CURRENCY_CHANGE_COPY.stale('Sep 28, 2026')),
+    ).toBeOnTheScreen();
+    // Disclosed, not blocked: the user decides (09 §8).
+    expect(screen.getByTestId('confirm-currency-confirm')).not.toBeDisabled();
+  });
+});
+
 describe('saving the change (09 §3)', () => {
   it('writes the new currency and closes', async () => {
     const saved: Record<string, unknown>[] = [];
@@ -303,6 +352,44 @@ describe('saving the change (09 §3)', () => {
       expect(screen.getByTestId('select-currency-screen')).toBeOnTheScreen(),
     );
     expect(patches).toBe(0);
+  });
+
+  it('cancelling mid-save cannot close the screen underneath too', async () => {
+    // Regression (#215 review): `goBack` used to sit in the mutation's
+    // options, which still run after the sheet unmounts, so Cancel closed the
+    // sheet and the landing response then popped Select Currency as well.
+    const saved: Record<string, unknown>[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch(SETTINGS_URL, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        saved.push(body);
+        await held;
+        return HttpResponse.json({ ...mockSettings, ...body });
+      }),
+    );
+    await renderLoaded();
+    await fireEvent.press(screen.getByTestId('currency-row-EUR'));
+    await screen.findByTestId('confirm-currency-preview');
+
+    await fireEvent.press(screen.getByTestId('confirm-currency-confirm'));
+    await waitFor(() => expect(saved).toHaveLength(1));
+
+    // Cancel is out of service until the write comes back.
+    expect(screen.getByTestId('confirm-currency-cancel')).toBeDisabled();
+    await fireEvent.press(screen.getByTestId('confirm-currency-cancel'));
+    expect(screen.getByTestId('confirm-currency')).toBeOnTheScreen();
+
+    release();
+    // Only the sheet closes. A second `goBack` would have popped the picker
+    // too, unmounting it.
+    await waitFor(() =>
+      expect(screen.queryByTestId('confirm-currency')).not.toBeOnTheScreen(),
+    );
+    expect(screen.getByTestId('select-currency-screen')).toBeOnTheScreen();
   });
 
   it('a failed save keeps the sheet open and says so (09 §8)', async () => {

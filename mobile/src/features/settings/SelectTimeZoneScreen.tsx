@@ -21,6 +21,14 @@
  * closes. There is nothing to confirm, unlike currency, because no figure
  * changes — only when reminders are sent, which the server reschedules.
  *
+ * One close, and only one
+ *   Because picking a row closes the screen, the close has to belong to the
+ *   tap that asked for it: `goBack` rides on the `mutate` call, which
+ *   react-query drops once this screen has unmounted, instead of the
+ *   mutation's options, which still run and would pop Settings underneath.
+ *   While a save is in flight the X and the rows stop responding, so two quick
+ *   taps cannot send two writes and two closes.
+ *
  * Deliberate deviations from the frame
  *   - Secondary text is 12px `textMuted`, not the frame's 11px `textSubtle`,
  *     which fails AA (09 §4 says not to copy it).
@@ -162,7 +170,6 @@ export function SelectTimeZoneScreen() {
     mutationFn: (timezone: string) => meApi.updateSettings({ timezone }),
     onSuccess: async (saved) => {
       queryClient.setQueryData(SETTINGS_KEY, saved);
-      navigation.goBack();
       // The zone decides each user's "today" and when reminders go out, so
       // every date-bearing figure is refetched (specification section 8).
       await Promise.all(
@@ -174,6 +181,11 @@ export function SelectTimeZoneScreen() {
     onError: () => toast.show(TIMEZONE_COPY.saveFailed, 'neutral'),
   });
 
+  const close = () => {
+    if (save.isPending) return;
+    navigation.goBack();
+  };
+
   const rows = useMemo(() => zones.data?.results ?? [], [zones.data]);
   const matches = useMemo(() => matchZones(rows, search), [rows, search]);
   const groups = useMemo(
@@ -184,7 +196,7 @@ export function SelectTimeZoneScreen() {
 
   return (
     <Screen edges={['top', 'bottom']} testID="select-timezone-screen">
-      <Header title={TIMEZONE_COPY.title} onClose={() => navigation.goBack()} />
+      <Header title={TIMEZONE_COPY.title} onClose={close} />
 
       {zones.isError ? (
         <ErrorState
@@ -234,12 +246,17 @@ export function SelectTimeZoneScreen() {
                       nowMs={nowMs}
                       selected={row.name === current}
                       onPress={() => {
+                        // A save is already closing the screen; a second row
+                        // would send a second write and a second close.
+                        if (save.isPending) return;
                         // Already the user's zone: nothing to save.
                         if (row.name === current) {
                           navigation.goBack();
                           return;
                         }
-                        save.mutate(row.name);
+                        save.mutate(row.name, {
+                          onSuccess: () => navigation.goBack(),
+                        });
                       }}
                     />
                   ))}

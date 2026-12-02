@@ -77,6 +77,24 @@ someone other than Hassan approves them. Both are green on every check.
 - **The three Settings pickers are built** in #215 — Select Currency, Confirm
   currency change, Select Time Zone — plus the Date Format row and theme
   persistence. They are in your folder; please look at them as the owner.
+- **Your five findings on #215 are all fixed** (review of 2026-11-30):
+  - The theme is applied **once per signed-in session** now, so a save's
+    response can no longer pull it back to an earlier choice. That one change
+    also fixes the "will reset next time you open the app" toast, which a
+    later refetch used to make a lie. `StoredTheme.tsx` is now
+    `StoredPreferences.tsx`, because it applies the date format too.
+  - `goBack` moved out of both mutations' options and onto the `mutate` call,
+    which react-query drops once the screen has gone, and closing is blocked
+    while a save is in flight. Two quick zone taps now send one write.
+  - **Date Format is wired in**, which was the open question. `src/api/format.ts`
+    holds the chosen pattern and `formatDateShort` / `formatDateLong` read it,
+    so one setting changes every date without threading a pattern through
+    callers in four people's folders. Spoken dates deliberately stay in words.
+    The trade-off (mutable module state, and a cache sweep on save so open
+    screens re-render) is argued in that file's header — **worth a second
+    opinion**.
+  - The confirm sheet now renders the rate age when the rates predate today
+    (`09 §8`), from `rates_as_of` on the preview it already fetches.
 - **Still unbuilt in `09`, and not for want of trying:** Export Data, Change
   password and Delete account have **no endpoints**, so three DoD boxes cannot
   be ticked. Someone has to write the backend first — see
@@ -116,10 +134,11 @@ Per [[CLAUDE]], whoever merges updates [[Repo State]] right after, in a small
 follow-up PR. Those PRs could not update it themselves, because Repo State
 describes only `main`. What will need saying:
 
-- **Mobile:** Settings is real — the three pickers, Date Format, and a theme
-  that persists and is applied at launch (`StoredTheme.tsx`). Gmail Reconnect
-  and "Split this plan" are in. `src/test/smoke.test.tsx` is the first
-  end-to-end flow test. Figures from #215: **1393 Jest tests in 61 suites**.
+- **Mobile:** Settings is real — the three pickers, a Date Format that every
+  date on every screen follows, and a theme that persists and is applied at
+  launch (`StoredPreferences.tsx`). Gmail Reconnect and "Split this plan" are
+  in. `src/test/smoke.test.tsx` is the first end-to-end flow test. Figures
+  from #215: **1412 Jest tests in 61 suites**.
 - **Backend:** `GET`/`PATCH /me/settings`, `GET /currencies`, `GET /timezones`,
   `GET /integrations/gmail`, and an additive `?currency=` preview on
   `GET /analytics/summary`. Figures from #215: **1725 tests, 97.74% coverage**.

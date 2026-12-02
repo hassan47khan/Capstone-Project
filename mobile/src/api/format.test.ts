@@ -12,17 +12,22 @@
  *   values chosen because they are exactly the ones IEEE-754 gets wrong.
  */
 import {
+  DEFAULT_DATE_FORMAT,
   currencySymbol,
   daysUntil,
   formatCycle,
   formatDateEyebrow,
   formatDateLong,
   formatDateShort,
+  formatDateSpoken,
   formatMoney,
   formatRelativeDays,
   formatTimeOfDay,
   formatUnconverted,
+  getDisplayDateFormat,
   minorUnits,
+  resetDisplayDateFormat,
+  setDisplayDateFormat,
 } from './format';
 
 describe('minor units', () => {
@@ -202,6 +207,65 @@ describe('calendar dates', () => {
 
   it('returns the input unchanged when it is not a calendar date', () => {
     expect(formatDateShort('not-a-date')).toBe('not-a-date');
+  });
+});
+
+/**
+ * 09 §1: dates follow the user's `date_format`. The numeric formats exist
+ * because "03/10" means two different days either side of the Atlantic, so the
+ * field order is the whole point of the setting and is asserted per pattern.
+ */
+describe("the user's date format", () => {
+  // setup.tsx resets this after every test; these put it back immediately so a
+  // failure part-way through cannot colour the rest of the file either.
+  afterEach(resetDisplayDateFormat);
+
+  it('starts on the long style, before any setting has been read', () => {
+    expect(getDisplayDateFormat()).toBe(DEFAULT_DATE_FORMAT);
+    expect(formatDateLong('2026-10-03')).toBe('Oct 3, 2026');
+  });
+
+  it.each([
+    ['MMM d, yyyy', 'Oct 3, 2026', 'Oct 3'],
+    ['MM/DD/YYYY', '10/03/2026', '10/03'],
+    ['DD/MM/YYYY', '03/10/2026', '03/10'],
+    ['YYYY-MM-DD', '2026-10-03', '10-03'],
+  ] as const)('%s renders as %s, and %s without the year', (pattern, long, short) => {
+    setDisplayDateFormat(pattern);
+
+    expect(formatDateLong('2026-10-03')).toBe(long);
+    expect(formatDateShort('2026-10-03')).toBe(short);
+  });
+
+  it('pads single digits in the numeric formats, so columns line up', () => {
+    setDisplayDateFormat('DD/MM/YYYY');
+
+    expect(formatDateLong('2026-01-09')).toBe('09/01/2026');
+  });
+
+  it('an explicit pattern beats the setting', () => {
+    setDisplayDateFormat('YYYY-MM-DD');
+
+    expect(formatDateLong('2026-10-03', 'MM/DD/YYYY')).toBe('10/03/2026');
+  });
+
+  it('leaves spoken dates in words, whatever the setting', () => {
+    // A screen reader saying "ten slash three" is slower and ambiguous, which
+    // is the opposite of what the numeric formats are chosen for (09 §10).
+    setDisplayDateFormat('DD/MM/YYYY');
+
+    expect(formatDateSpoken('2026-10-03')).toBe('October 3, 2026');
+  });
+
+  it('still does not shift the day in a zone behind UTC', () => {
+    const original = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    setDisplayDateFormat('YYYY-MM-DD');
+    try {
+      expect(formatDateLong('2026-10-03')).toBe('2026-10-03');
+    } finally {
+      process.env.TZ = original;
+    }
   });
 });
 

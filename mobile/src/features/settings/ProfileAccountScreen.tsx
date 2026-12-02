@@ -12,7 +12,7 @@
  *   Data             Clear cache, with its approximate size (see cache.ts).
  *
  * The theme is saved to `UserSettings.theme` through PATCH /me/settings, and
- * applied at launch by StoredTheme.tsx. The flip itself is local and instant —
+ * applied at launch by StoredPreferences.tsx. The flip itself is local and instant —
  * ThemeProvider state, not a round trip — and the save follows; if it fails
  * the theme stays where the user put it for this run and says so, because
  * yanking the whole app back to the old scheme would be a worse answer to a

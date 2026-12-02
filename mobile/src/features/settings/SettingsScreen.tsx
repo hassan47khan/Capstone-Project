@@ -35,7 +35,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { meApi } from '@/api/endpoints';
 import { currencySymbol } from '@/api/format';
-import { queryKeys } from '@/api/queryKeys';
+import { queryKeys, settingsWriteInvalidations } from '@/api/queryKeys';
 import { DATE_FORMATS, type DateFormat } from '@/api/types';
 import { Check } from 'lucide-react-native';
 import {
@@ -160,7 +160,18 @@ export function SettingsScreen() {
   // Only the date format saves from this screen; the other two have their own.
   const saveFormat = useMutation({
     mutationFn: (date_format: DateFormat) => meApi.updateSettings({ date_format }),
-    onSuccess: (saved) => queryClient.setQueryData(queryKeys.settings.detail(), saved),
+    onSuccess: async (saved) => {
+      // StoredPreferences reads the format out of this cache entry and hands it
+      // to the formatters, so writing it here is what changes how dates look.
+      queryClient.setQueryData(queryKeys.settings.detail(), saved);
+      // The format is module state, so nothing re-renders on its own: every
+      // screen holding a date is refetched, as a currency change does.
+      await Promise.all(
+        settingsWriteInvalidations.map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
     onError: () => toast.show(SETTINGS_COPY.saveFailed, 'neutral'),
   });
 

@@ -150,9 +150,9 @@ export type UserProfile = ContractUserProfile;
  * until the user picks a zone: the app shows a "Time zone not set" state, and
  * the server treats them as UTC (specification section 8).
  *
- * `date_format` and `theme` are strings in the contract rather than unions,
- * because the server owns both sets; `DATE_FORMATS` and `THEMES` below are the
- * values it accepts today, and a value outside them comes back as a 400.
+ * `date_format` and `theme` are unions in the contract, so the values the
+ * server accepts are the values this app can hold; `DATE_FORMATS` and `THEMES`
+ * below list them in the order the screens show them.
  */
 export type UserSettings = ContractUserSettings;
 

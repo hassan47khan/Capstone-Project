@@ -20,7 +20,7 @@
  *   - Unselected segments use `text`, not `textMuted` (muted on surface2 is 4.28:1).
  *   - Toast follows the Figma symbol (radius 6, 18px icon, SemiBold 15).
  *   - CurrencyField emits a decimal string, never minor units (no client money math).
- *   - DateField shows "Oct 12, 2026" until `date_format` exists (09).
+ *   - DateField follows the saved `date_format`, "Oct 12, 2026" by default (09 §1).
  */
 import { useNavigation } from '@react-navigation/native';
 import { Inbox } from 'lucide-react-native';

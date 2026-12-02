@@ -17,6 +17,8 @@
 // in v12.4 — importing it now fails with "Cannot find module".
 import { onlineManager } from '@tanstack/react-query';
 
+import { resetDisplayDateFormat } from '@/api/format';
+
 import { resetPushMock } from './pushMock';
 import { server } from './server';
 import { resetMockState } from './routes';
@@ -175,6 +177,9 @@ afterEach(() => {
   server.resetHandlers();
   resetMockState();
   resetPushMock();
+  // The display date format is module state (src/api/format.ts says why), so a
+  // test that changed it must not hand it on.
+  resetDisplayDateFormat();
   // A test that went offline must not leave the next one offline.
   onlineManager.setOnline(true);
 });

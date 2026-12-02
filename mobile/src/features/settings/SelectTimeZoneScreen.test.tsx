@@ -298,6 +298,68 @@ describe('saving (09 §8)', () => {
     expect(patches).toBe(0);
   });
 
+  it('two quick row taps send one write and close once', async () => {
+    // Regression (#215 review): `goBack` used to sit in the mutation's
+    // options, which run whether or not the screen is still mounted, so two
+    // taps closed the picker and then Settings behind it.
+    const saved: Record<string, unknown>[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch(SETTINGS_URL, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        saved.push(body);
+        await held;
+        return HttpResponse.json({ ...mockSettings, ...body });
+      }),
+    );
+    await renderLoaded();
+
+    await fireEvent.press(screen.getByTestId('timezone-row-Asia/Tokyo'));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    await fireEvent.press(screen.getByTestId('timezone-row-Europe/London'));
+
+    expect(saved).toEqual([{ timezone: 'Asia/Tokyo' }]);
+
+    release();
+    // One write, so one close.
+    await waitFor(() =>
+      expect(screen.queryByTestId('select-timezone-screen')).not.toBeOnTheScreen(),
+    );
+    expect(screen.getByTestId('open-timezone')).toBeOnTheScreen();
+  });
+
+  it('closing mid-save leaves Settings underneath alone', async () => {
+    const saved: Record<string, unknown>[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch(SETTINGS_URL, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        saved.push(body);
+        await held;
+        return HttpResponse.json({ ...mockSettings, ...body });
+      }),
+    );
+    await renderLoaded();
+
+    await fireEvent.press(screen.getByTestId('timezone-row-Asia/Tokyo'));
+    await waitFor(() => expect(saved).toHaveLength(1));
+
+    // X while the write is in flight: the save owns the close.
+    await fireEvent.press(screen.getByTestId('header-close'));
+    expect(screen.getByTestId('select-timezone-screen')).toBeOnTheScreen();
+
+    release();
+    await waitFor(() =>
+      expect(screen.queryByTestId('select-timezone-screen')).not.toBeOnTheScreen(),
+    );
+  });
+
   it('a failed save says so and leaves the list up', async () => {
     server.use(
       http.patch(SETTINGS_URL, () =>
