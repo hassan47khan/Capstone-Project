@@ -3,7 +3,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from accounts.services.timezones import is_valid_timezone, local_to_utc
+from accounts.services.timezones import (
+    OBSOLETE_REPLACEMENTS,
+    is_valid_timezone,
+    local_to_utc,
+    zone_options,
+)
 
 NY = ZoneInfo("America/New_York")
 
@@ -41,3 +46,62 @@ def test_valid_and_invalid_zone_names():
     assert not is_valid_timezone("Europe/Nowhere")
     assert not is_valid_timezone("")
     assert not is_valid_timezone(None)
+
+
+# The picker offers each place once (09 §4) ---------------------------------
+#
+# The tz database keeps every old name working forever, so `available_timezones()`
+# hands back "Asia/Calcutta" beside "Asia/Kolkata". A picker showing both asks
+# the user to choose between two identical rows.
+
+AT = datetime(2026, 10, 1, 12, 0, tzinfo=ZoneInfo("UTC"))
+
+
+def _offered() -> set[str]:
+    return {option.name for option in zone_options(AT)}
+
+
+@pytest.mark.parametrize("obsolete, current", sorted(OBSOLETE_REPLACEMENTS.items()))
+def test_obsolete_names_are_not_offered_but_their_replacement_is(obsolete, current):
+    offered = _offered()
+    assert obsolete not in offered
+    # The point is to drop a duplicate row, never a place. If a tzdata bump
+    # renames one of these, this half of the assertion is what fails.
+    assert current in offered
+
+
+@pytest.mark.parametrize("obsolete", sorted(OBSOLETE_REPLACEMENTS))
+def test_an_obsolete_name_is_still_accepted_as_a_stored_zone(obsolete):
+    # Hidden from the list, but a user whose zone was saved under the old
+    # spelling must not be quietly reset to UTC.
+    assert is_valid_timezone(obsolete) is True
+
+
+def test_no_two_rows_are_the_same_place_in_the_same_region():
+    rows = zone_options(AT)
+    seen = [(option.region, option.city) for option in rows]
+    assert len(seen) == len(set(seen))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        # Each of these is a `backward` alias too, but of the "pre-2013
+        # practice" kind: a real, distinct place that merely shares another
+        # zone's rules. Filtering every alias would leave someone in Amsterdam
+        # with no Amsterdam, which is worse than the duplicates.
+        "Europe/Amsterdam",
+        "Europe/Oslo",
+        "Europe/Stockholm",
+        "Europe/Copenhagen",
+        "Asia/Kuala_Lumpur",
+        "Atlantic/Reykjavik",
+        "Africa/Accra",
+        "Africa/Kinshasa",
+        "Pacific/Chuuk",
+        # An alias of "Etc/UTC", kept because it is its own region.
+        "UTC",
+    ],
+)
+def test_distinct_places_that_share_rules_are_still_offered(name):
+    assert name in _offered()

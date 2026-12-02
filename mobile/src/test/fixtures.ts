@@ -101,7 +101,7 @@ export const mockSettingsNoTimezone: UserSettings = {
 };
 
 /**
- * The zone picker's rows (09 §4). A handful, not the server's 477: enough to
+ * The zone picker's rows (09 §4). A handful, not the server's whole list: enough to
  * cover three regions, both DST states and the "same offset, different city"
  * case the search has to tell apart. Offsets are the real ones for
  * 2026-10-01, the day every fixture is written for.

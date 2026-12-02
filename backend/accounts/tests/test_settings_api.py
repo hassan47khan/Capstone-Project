@@ -347,7 +347,7 @@ def test_legacy_zone_aliases_are_not_offered(api):
 @pytest.mark.django_db
 def test_offered_zones_are_all_settable(api):
     """Every row the picker offers must survive PATCH /me/settings. Spot-checked
-    across regions rather than all 477, which would be a slow test for no more
+    across regions rather than every one, which would be a slow test for no more
     confidence."""
     rows = api.get(TIMEZONES).json()["results"]
     by_region = {}

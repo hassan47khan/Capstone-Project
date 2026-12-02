@@ -3,8 +3,10 @@
  *
  * Presented as a modal (03 §1), so it closes with an X rather than going back.
  *
- * The zone list is the server's (`GET /timezones`): 477 canonical zones
- * grouped by region, each with the UTC offset in force when it answered.
+ * The zone list is the server's (`GET /timezones`): the canonical zones
+ * grouped by region, each with the UTC offset in force when it answered. The
+ * server drops obsolete spellings, so "Asia/Calcutta" never appears beside
+ * "Asia/Kolkata".
  *
  * Why the clock is arithmetic and not `Intl`
  *   Hermes ships a cut-down ICU, so `Intl.DateTimeFormat` with a `timeZone`
