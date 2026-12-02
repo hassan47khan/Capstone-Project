@@ -236,7 +236,7 @@ Built and tested (1,350 tests at 98% coverage, measured 2026-10-30):
 - **Exchange rates:** a daily Frankfurter refresh, with the stored rates kept on failure.
 - **AI extraction (`11 §2`):** read-only Gmail, a pipeline that grounds every value in the email
   and computes its confidence, a review queue where nothing becomes a subscription until
-  confirmed, and an eval on 25 hand-labelled emails (`docs/ai/extraction-eval.md`).
+  confirmed, and an eval on 28 hand-labelled emails (`docs/ai/extraction-eval.md`).
 - **AI insight card (`08 §2.0`):** one sentence about computed facts, with every number checked.
 - **Shared plans (`11 §2.6`):** split a bill equally to the cent, track who has paid each month,
   and remind by email (once a day) or share sheet. Totals still count the full bill.
@@ -500,10 +500,11 @@ python manage.py eval_suite --live     # asks Claude for real: needs LLM_API_KEY
 
 Add `--write` to save the reports under [`docs/ai/`](docs/ai/).
 
-- **Golden set:** 25 hand-labelled emails with the expected output for every field
+- **Golden set:** 28 hand-labelled emails with the expected output for every field
   ([`fixtures/emails.json`](backend/extraction/fixtures/emails.json)): receipts, trials, a
   billed-annually price, four currencies, a custom cycle, a price change, adverts, a non-English
-  email and a prompt-injection attempt.
+  email, and four prompt-injection attempts (visible instructions, hidden text, a wrong sender,
+  and plain and HTML parts that disagree).
 - **Counterfactual pairs:** 5 emails written twice, differing only in the customer's name
   (gender or ethnic origin) ([`fixtures/counterfactuals.json`](backend/extraction/fixtures/counterfactuals.json)).
 
@@ -550,11 +551,13 @@ Setting it up (once, by a repository admin):
 
 ### Prompt-injection risk
 
-The model's input is email, and anyone can send the user an email. The risk identified for this
-sprint is **hidden text**: SubTrak reads an email's plain-text part (which mail apps don't show) and
-keeps CSS-hidden HTML text. An attacker can make an advert look harmless in Gmail while the text the
-model reads is a fake receipt, and grounding then shows the fake price green. The full write-up and
-the Sprint 4 fix are in [`docs/ai/prompt-injection.md`](docs/ai/prompt-injection.md).
+The model's input is email, and anyone can send the user an email. The risk identified in Sprint 3
+was **hidden text**: SubTrak read an email's plain-text part (which mail apps don't show) and kept
+CSS-hidden HTML text, so an advert that looked harmless in Gmail could carry a fake receipt that
+grounding then showed green. **Fixed in Sprint 4 (#205):** the model now reads only what the user
+can see, a known service's values only go green when the email comes from that service's own
+domain, and an email with hidden figures, disagreeing parts or text addressed to an AI has every
+field flagged. The write-up is in [`docs/ai/prompt-injection.md`](docs/ai/prompt-injection.md).
 
 ### Sanity check: if the provider changed its model tomorrow, would the eval catch it?
 
@@ -799,7 +802,7 @@ Tool: Maestro (or Detox with an Expo development build); run manually at each sp
 
 ### 4. AI feature evaluation and usability testing
 
-- **AI extraction accuracy:** the eval suite (`python manage.py eval_suite`) scores the extractor on 25 hand-labelled emails, plus hallucination, consistency and bias checks, each with a pass threshold (**at least 90% of shown values right**). It runs in the pipeline's Eval stage; see [Evaluation suite](#evaluation-suite).
+- **AI extraction accuracy:** the eval suite (`python manage.py eval_suite`) scores the extractor on 28 hand-labelled emails, plus hallucination, consistency and bias checks, each with a pass threshold (**at least 90% of shown values right**). It runs in the pipeline's Eval stage; see [Evaluation suite](#evaluation-suite).
 - **Usability:** ask 3 to 5 classmates matching the personas to complete the Maya task (track and cancel a trial) using the Figma prototype or the app. Measure task completion and note confusing steps.
 
 ### Execution and exit criteria

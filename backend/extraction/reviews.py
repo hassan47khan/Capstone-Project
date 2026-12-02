@@ -158,6 +158,7 @@ def _scan(user, *, transport) -> int:
             subject=email.subject,
             text=email.text,
             received_on=email.received_on or today_for(user),
+            suspicion=email.suspicion,
         )
         if pipeline.screen(source):
             _attempt(user, digest, Outcome.SKIPPED, called_model=False)

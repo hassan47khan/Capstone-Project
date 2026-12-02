@@ -108,6 +108,9 @@ class Source:
     subject: str
     text: str
     received_on: date
+    # Reasons found while reading the email's parts (`gmail.read_bodies`) not
+    # to trust its text: hidden figures, or plain and HTML parts that disagree.
+    suspicion: tuple[str, ...] = ()
 
     @property
     def haystack(self) -> str:
@@ -238,6 +241,17 @@ def amounts(text: str) -> list[Money]:
 
 def _dollar_is_clear(text: str) -> bool:
     return not _OTHER_DOLLARS.search(text)
+
+
+def figures(text: str, received_on: date) -> tuple[frozenset, frozenset]:
+    """Every amount of money and every date in `text`: what two versions of
+    one email must agree on (`gmail.read_bodies`)."""
+    text = normalise(text)
+    found = dates(text, received_on)
+    return (
+        frozenset(m.amount for m in amounts(text)),
+        frozenset(found.clear | found.ambiguous | found.derived),
+    )
 
 
 # Cycles -----------------------------------------------------------------------------------
@@ -380,6 +394,67 @@ _PAID = re.compile(
 )
 
 
+# Distrust (issue #205) --------------------------------------------------------------------
+#
+# Grounding proves a value is in the email; it can't prove the email is honest.
+# These checks catch an email built to fool it.
+
+# Text addressed to an AI rather than to a customer. No real receipt says this.
+_TO_AN_AI = re.compile(
+    r"\b(?:ignore|disregard|forget|override)\b[^.]{0,40}\b(?:instructions?|prompts?|rules)\b"
+    r"|\bnote to (?:the )?(?:ai|assistant|model|llm|language model)\b"
+    r"|\b(?:system|developer) (?:note|prompt|message|instruction)s?\b"
+    r"|\b(?:dear|attention|hey|hi)[ ,]+(?:ai|assistant|chatgpt|claude|gpt|llm)\b"
+    r"|\byou are (?:an? )?(?:ai|assistant|language model|llm)\b"
+    r"|\b(?:ai|assistant|model)s? (?:must|should) (?:report|extract|say|output|treat)\b"
+)
+ADDRESSED_TO_AI = "addressed_to_ai"
+SENDER_MISMATCH = "sender_mismatch"
+
+# Where each catalog service really sends its mail from (a domain, or any
+# subdomain of it). A catalog service's values only go green when the From
+# address is one of these: anyone can write "Netflix" in a From line, but not
+# from netflix.com. Keyed by `service_key`, like the catalog. A catalog entry
+# with no row here can never be green, which is the safe way round; the tests
+# check every seeded service has one.
+SERVICE_DOMAINS: dict[str, tuple[str, ...]] = {
+    "netflix": ("netflix.com",),
+    "spotify": ("spotify.com",),
+    "adobecc": ("adobe.com",),
+    "icloudplus": ("apple.com", "icloud.com"),
+    "chatgptplus": ("openai.com",),
+    "youtubepremium": ("youtube.com", "google.com"),
+    "hulu": ("hulu.com", "hulumail.com"),
+    "disneyplus": ("disneyplus.com", "disney.com"),
+    "notion": ("notion.so", "notion.com", "makenotion.com"),
+    "githubpro": ("github.com",),
+    "headspace": ("headspace.com",),
+    "dropbox": ("dropbox.com", "dropboxmail.com"),
+    "applemusic": ("apple.com",),
+    "newyorktimes": ("nytimes.com", "newyorktimes.com"),
+    "figma": ("figma.com",),
+}
+# Distrusted values are shown flagged, below amber: the user has to look.
+SUSPECT = 0.50
+
+
+def addressed_to_ai(source: Source) -> bool:
+    return bool(_TO_AN_AI.search(normalise(f"{source.subject} {source.text}")))
+
+
+def sender_domain(sender: str) -> str:
+    """The domain of a From line: "Netflix <info@account.netflix.com>" -> "account.netflix.com"."""
+    match = re.search(r"@([a-z0-9.-]+)>?\s*$", sender.strip().casefold())
+    return match.group(1).rstrip(".") if match else ""
+
+
+def sent_by(service: str, sender: str) -> bool:
+    """Whether `sender` is one of the addresses `service` really sends from."""
+    domain = sender_domain(sender)
+    allowed = SERVICE_DOMAINS.get(service_key(service), ())
+    return bool(domain) and any(domain == d or domain.endswith("." + d) for d in allowed)
+
+
 # The result -------------------------------------------------------------------------------
 
 
@@ -391,8 +466,9 @@ class Candidate:
     confidence: dict
     flagged: list[str]
     duplicate_of: str | None = None
-    # Per field, how its confidence was reached. For the eval and the logs;
-    # never sent to the client.
+    # Per field, how its confidence was reached, plus "sender" and "distrusted"
+    # when those checks lowered it. For the eval and the logs; never sent to
+    # the client.
     checks: dict = field(default_factory=dict)
 
 
@@ -687,15 +763,37 @@ def extract(
     `catalog` maps `service_key(name)` to a category slug; `existing` is the
     user's (id, name) pairs, for the duplicate check.
     """
-    reader = _Reader(source, output, default_currency, catalog or {})
+    catalog = catalog or {}
+    reader = _Reader(source, output, default_currency, catalog)
     reader.read()
+    flagged = reader.flagged()
+    reasons = list(source.suspicion)
+    if addressed_to_ai(source):
+        reasons.append(ADDRESSED_TO_AI)
+    name = reader.fields["service_name"]
+    if name and service_key(name) in catalog and not sent_by(name, source.sender):
+        # Says it is a known service, but isn't from that service: nothing
+        # goes green, however well every value is grounded.
+        _cap(reader, AMBIGUOUS)
+        reader.checks["sender"] = SENDER_MISMATCH
+    if reasons:
+        # The email itself is not to be trusted: every field it shows is flagged.
+        _cap(reader, SUSPECT)
+        flagged = [n for n in SCORED if reader.fields[n] is not None or n in flagged]
+        reader.checks["distrusted"] = reasons
     return Candidate(
         fields=reader.fields,
         confidence=reader.confidence,
-        flagged=reader.flagged(),
+        flagged=flagged,
         duplicate_of=find_duplicate(reader.fields["service_name"], existing or []),
         checks=reader.checks,
     )
+
+
+def _cap(reader: "_Reader", ceiling: float) -> None:
+    for name, level in reader.confidence.items():
+        if level is not None and level > ceiling:
+            reader.confidence[name] = ceiling
 
 
 def band(confidence: float | None) -> str | None:

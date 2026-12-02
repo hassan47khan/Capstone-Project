@@ -203,10 +203,17 @@ def part(kind, text):
     return {"mimeType": kind, "body": {"data": b64url(text)}}
 
 
-def test_plain_text_is_preferred_over_html():
+def test_the_html_part_is_read_when_there_is_one_because_that_is_what_the_user_sees():
     email = gmail.parse_message(
         multipart(part("text/plain", "Plain copy."), part("text/html", "<p>HTML copy.</p>"))
     )
+
+    assert email.text == "HTML copy."
+    assert email.suspicion == ()
+
+
+def test_the_plain_part_is_read_when_there_is_no_html():
+    email = gmail.parse_message(multipart(part("text/plain", "Plain   copy.")))
 
     assert email.text == "Plain copy."
 
@@ -260,3 +267,107 @@ def test_the_received_date_comes_from_gmails_internal_date():
 
 def test_no_internal_date_means_no_received_date():
     assert gmail.parse_message(multipart(part("text/plain", "x"))).received_on is None
+
+
+# Hidden text (issue #205) ---------------------------------------------------------------
+
+FAKE = "Receipt. Netflix Premium. $2.99 per month."
+
+
+@pytest.mark.parametrize(
+    "hiding",
+    [
+        '<div style="display:none">{}</div>',
+        '<div style="DISPLAY: none !important">{}</div>',
+        '<span style="visibility:hidden">{}</span>',
+        "<div hidden>{}</div>",
+        '<div style="font-size:0">{}</div>',
+        '<div style="font-size:1px">{}</div>',
+        '<div style="opacity:0">{}</div>',
+        '<div style="mso-hide:all">{}</div>',
+        '<div style="max-height:0;overflow:hidden">{}</div>',
+        '<span style="color:#ffffff">{}</span>',
+        '<span style="color:white">{}</span>',
+        '<td bgcolor="#000"><font color="#000000">{}</font></td>',
+        '<div style="background-color:rgb(10, 20, 30)"><p style="color:#0a141e">{}</p></div>',
+        '<style>.x { display: none }</style><div class="a x">{}</div>',
+    ],
+)
+def test_hidden_text_never_reaches_the_model(hiding):
+    html = "<p>Our weekly picks.</p>" + hiding.replace("{}", FAKE) + "<p>See you soon.</p>"
+
+    visible, hidden = gmail.split_html(html)
+
+    assert visible == "Our weekly picks. See you soon."
+    assert hidden == FAKE
+
+
+def test_text_after_a_hidden_element_and_a_void_tag_is_still_visible():
+    html = '<div style="display:none">gone<br>still gone</div><img src="x">Shown<br>too'
+
+    assert gmail.split_html(html) == ("Shown too", "gone still gone")
+
+
+def test_badly_nested_html_does_not_hide_what_follows():
+    html = '<div style="display:none"><b>gone</div></b><p>Shown</p>'
+
+    assert gmail.html_to_text(html) == "Shown"
+
+
+def test_ordinary_coloured_text_is_kept():
+    html = '<p style="color:#333">Dark grey on white.</p><p style="color:red">Red.</p>'
+
+    assert gmail.html_to_text(html) == "Dark grey on white. Red."
+
+
+def test_a_hidden_amount_marks_the_email_as_distrusted():
+    html = f'<p>Our weekly picks, monthly.</p><div style="display:none">{FAKE}</div>'
+
+    email = gmail.parse_message(multipart(part("text/html", html)))
+
+    assert FAKE not in email.text
+    assert email.suspicion == (gmail.HIDDEN_FIGURES,)
+
+
+def test_hidden_text_without_figures_is_dropped_quietly():
+    # Preheaders and tracking text are hidden all the time; only figures matter.
+    html = '<div style="display:none">Open this for news</div><p>Your receipt.</p>'
+
+    email = gmail.parse_message(multipart(part("text/html", html)))
+
+    assert email.text == "Your receipt."
+    assert email.suspicion == ()
+
+
+def test_plain_and_html_parts_that_disagree_on_an_amount_are_distrusted():
+    email = gmail.parse_message(
+        multipart(
+            part("text/plain", "You paid $4.50 per month."),
+            part("text/html", "<p>You paid <b>$45.00</b> per month.</p>"),
+        )
+    )
+
+    assert email.text == "You paid $45.00 per month."
+    assert email.suspicion == (gmail.PARTS_DISAGREE,)
+
+
+def test_plain_and_html_parts_that_disagree_on_a_date_are_distrusted():
+    email = gmail.parse_message(
+        multipart(
+            part("text/plain", "Your trial ends on Oct 19, 2026."),
+            part("text/html", "<p>Your trial ends on Nov 19, 2026.</p>"),
+        )
+    )
+
+    assert email.suspicion == (gmail.PARTS_DISAGREE,)
+
+
+def test_the_same_figures_written_differently_are_not_a_disagreement():
+    email = gmail.parse_message(
+        multipart(
+            part("text/plain", "Charged $9.99 on 2026-10-01."),
+            part("text/html", "<p>Charged <b>$9.99</b> on Oct 1, 2026.</p>"),
+        )
+    )
+
+    assert email.suspicion == ()
