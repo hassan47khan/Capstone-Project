@@ -64,6 +64,8 @@ The backend's stories are built, tested and live on Render. On mobile, the auth 
 | Visual design (source of truth) | Figma file `IKYivyJtmBYzJNQ7g8qPGc`, page "Full Integrated Prototype Epic A, B, C". Home is the exception: frame `4:2901` exists only in the original file `kyUS7F8bg4x7GpcPEF4UDN` |
 | Earlier visual prototype (retired) | `docs/design/SubTrak prototype.pdf` |
 | AI feature: eval results and prompt-injection risk | [docs/ai/](docs/ai/) — see [AI Feature](#ai-feature-email-extraction) |
+| Test coverage: figures and what isn't covered | [docs/qa/test-coverage.md](docs/qa/test-coverage.md) |
+| Cloud cost estimate | [docs/ops/cost-estimate.md](docs/ops/cost-estimate.md) |
 | Colour contrast report | [mobile/src/theme/CONTRAST.md](mobile/src/theme/CONTRAST.md) |
 | Design notes, page map and state critique | [docs/design/README.md](docs/design/README.md) |
 | Mobile client conventions | [mobile/CLAUDE.md](mobile/CLAUDE.md) |
