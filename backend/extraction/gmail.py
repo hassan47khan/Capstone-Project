@@ -303,18 +303,19 @@ class _Visible(HTMLParser):
     Hidden means `display:none`, `visibility:hidden`, the `hidden` attribute,
     zero opacity, a zero or 1px font, a zero-size box with overflow hidden, or
     text the same colour as its background. Inline styles and simple class
-    rules from `<style>` both count. Scripts, styles and the head are neither:
-    they are not text.
+    rules from `<style>` both count, for the background as well as for the
+    hiding: white text on a brand-coloured band is text the user can see.
+    Scripts, styles and the head are neither: they are not text.
     """
 
     _SKIP = frozenset({"script", "style", "head", "title"})
     _BREAKS = frozenset({"br", "p", "div", "tr", "td", "li", "h1", "h2", "h3"})
 
-    def __init__(self, hidden_classes: frozenset[str] = frozenset()):
+    def __init__(self, class_styles: dict[str, dict[str, str]] | None = None):
         super().__init__(convert_charrefs=True)
         self.visible: list[str] = []
         self.hidden: list[str] = []
-        self._hidden_classes = hidden_classes
+        self._class_styles = class_styles or {}
         # One entry per open element: (tag, hidden, background colour).
         self._stack: list[tuple[str, bool, str | None]] = []
         self._skipping = 0
@@ -334,16 +335,23 @@ class _Visible(HTMLParser):
         if tag in _VOID:
             return
         attrs = dict(attrs)
-        style = _style(attrs.get("style") or "")
+        # A `<style>` class rule, then the inline style, which wins over it.
+        style: dict[str, str] = {}
         for name in (attrs.get("class") or "").split():
-            if name in self._hidden_classes:
-                style.setdefault("display", "none")
+            style.update(self._class_styles.get(name, {}))
+        style.update(_style(attrs.get("style") or ""))
         hidden, background = self._state()
-        background = (
-            _colour(style.get("background-color") or style.get("background"))
-            or _colour(attrs.get("bgcolor"))
-            or background
+        # Every way a background can be declared, including a class rule and a
+        # background image. Anything `_colour` cannot read becomes a value no
+        # text colour can equal, so the same-colour test simply does not fire.
+        declared = (
+            style.get("background-color")
+            or style.get("background")
+            or attrs.get("bgcolor")
+            or attrs.get("background")
         )
+        if declared:  # "transparent" and the like read as None: keep inheriting
+            background = _colour(declared) or background
         if not style.get("color") and attrs.get("color"):  # <font color=...>
             style["color"] = attrs["color"]
         hidden = hidden or "hidden" in attrs or _hidden_by(style, background)
@@ -364,19 +372,19 @@ class _Visible(HTMLParser):
             (self.hidden if self._state()[0] else self.visible).append(data)
 
 
-def _hidden_classes(html: str) -> frozenset[str]:
-    """Class names a `<style>` block hides, from simple rules like `.x{display:none}`."""
-    found = set()
+def _class_styles(html: str) -> dict[str, dict[str, str]]:
+    """What a `<style>` block declares per class, from simple rules like
+    `.x{display:none}` or `.hero{background-color:#e50914}`."""
+    found: dict[str, dict[str, str]] = {}
     for block in re.findall(r"<style[^>]*>(.*?)</style>", html, flags=re.S | re.I):
         for name, body in _CLASS_RULE.findall(block):
-            if _hidden_by(_style(body), None):
-                found.add(name)
-    return frozenset(found)
+            found.setdefault(name, {}).update(_style(body))
+    return found
 
 
 def split_html(html: str) -> tuple[str, str]:
     """(visible text, hidden text) of an HTML body, each on one line."""
-    parser = _Visible(_hidden_classes(html))
+    parser = _Visible(_class_styles(html))
     parser.feed(html)
     parser.close()
 
@@ -397,26 +405,61 @@ PARTS_DISAGREE = "parts_disagree"
 HIDDEN_FIGURES = "hidden_figures"
 
 
+def _contradict(one: tuple[frozenset, ...], other: tuple[frozenset, ...]) -> bool:
+    """Whether two readings of one email conflict, rather than one of them
+    simply saying less than the other.
+
+    A plain-text alternative is usually an abbreviated copy of the HTML, and
+    the HTML keeps footers ("plans from $5.99") that the plain part drops, so
+    a figure on one side alone is ordinary. Only a figure that each side has
+    and the other lacks means the two versions tell different stories.
+    """
+    return any(mine - theirs and theirs - mine for mine, theirs in zip(one, other, strict=True))
+
+
+def _hides_a_figure(hidden: str, visible: str) -> bool:
+    """Whether hidden text carries an amount the visible text does not show.
+
+    Senders hide a preheader above almost every receipt, and it often repeats
+    the email's own price. Repeating a figure the user can already see tells
+    them nothing new; an amount that exists only where they cannot see it is
+    the attack in issue #205.
+    """
+    if not hidden:
+        return False
+    shown = {m.amount for m in pipeline.amounts(pipeline.normalise(visible))}
+    return any(m.amount not in shown for m in pipeline.amounts(pipeline.normalise(hidden)))
+
+
 def read_bodies(
     plain: list[str], html: list[str], received_on: date | None
 ) -> tuple[str, tuple[str, ...]]:
     """The text to read from an email's bodies, and any reasons to distrust it.
 
-    The HTML part wins whenever there is one, because that is what the user
-    sees; the plain part is only read when there is no HTML. When both exist
-    and they disagree about any amount of money or any date, or when hidden
-    HTML carries an amount, the email gets a reason, and every field the
-    pipeline shows from it is flagged.
+    The HTML part wins whenever it has text, because that is what the user
+    sees; the plain part is read when there is no HTML, and when the HTML
+    shows no text at all (an image-only body), where it is all there is. When
+    both parts have text and they contradict each other about an amount, a
+    date or a currency, or when hidden HTML carries an amount the user cannot
+    see, the email gets a reason, and every field the pipeline shows from it
+    is flagged.
     """
     plain_text = " ".join(" ".join(plain).split())
     if not html:
         return plain_text, ()
     visible, hidden = split_html("\n".join(html))
+    if not visible:
+        # An image-only HTML body has no text to read and none to compare:
+        # the plain part is the email, so read it rather than hand the model
+        # an empty one and screen the message out.
+        return plain_text, ()
     reasons = []
     day = received_on or date.today()
-    if plain_text and pipeline.figures(plain_text, day) != pipeline.figures(visible, day):
+    if plain_text and _contradict(
+        pipeline.figures(plain_text, day), pipeline.figures(visible, day)
+    ):
         reasons.append(PARTS_DISAGREE)
-    if hidden and pipeline.amounts(pipeline.normalise(hidden)):
+    if _hides_a_figure(hidden, visible):
         reasons.append(HIDDEN_FIGURES)
     return visible, tuple(reasons)
 

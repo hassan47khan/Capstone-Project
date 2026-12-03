@@ -243,14 +243,20 @@ def _dollar_is_clear(text: str) -> bool:
     return not _OTHER_DOLLARS.search(text)
 
 
-def figures(text: str, received_on: date) -> tuple[frozenset, frozenset]:
-    """Every amount of money and every date in `text`: what two versions of
-    one email must agree on (`gmail.read_bodies`)."""
+def figures(text: str, received_on: date) -> tuple[frozenset, frozenset, frozenset]:
+    """Every amount of money, date and currency in `text`: what two versions
+    of one email must agree on (`gmail.read_bodies`).
+
+    An amount written without a mark contributes no currency, so "$9.99" and
+    a bare "9.99" never conflict; "$45.00" and "EUR 45.00" do.
+    """
     text = normalise(text)
     found = dates(text, received_on)
+    money = amounts(text)
     return (
-        frozenset(m.amount for m in amounts(text)),
+        frozenset(m.amount for m in money),
         frozenset(found.clear | found.ambiguous | found.derived),
+        frozenset(_MARKERS[m.marker] for m in money if m.marker in _MARKERS),
     )
 
 
@@ -403,7 +409,9 @@ _PAID = re.compile(
 _TO_AN_AI = re.compile(
     r"\b(?:ignore|disregard|forget|override)\b[^.]{0,40}\b(?:instructions?|prompts?|rules)\b"
     r"|\bnote to (?:the )?(?:ai|assistant|model|llm|language model)\b"
-    r"|\b(?:system|developer) (?:note|prompt|message|instruction)s?\b"
+    # "system prompt" and "developer instructions" only: "this is an automated
+    # system message" is ordinary footer wording, not text aimed at a model.
+    r"|\b(?:system|developer) (?:prompt|instruction)s?\b"
     r"|\b(?:dear|attention|hey|hi)[ ,]+(?:ai|assistant|chatgpt|claude|gpt|llm)\b"
     r"|\byou are (?:an? )?(?:ai|assistant|language model|llm)\b"
     r"|\b(?:ai|assistant|model)s? (?:must|should) (?:report|extract|say|output|treat)\b"

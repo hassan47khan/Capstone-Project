@@ -63,9 +63,14 @@ them, so the Eval stage keeps them fixed.
    hidden, text the same colour as its background, and simple `<style>` class
    rules that hide. The plain part is read only when there is no HTML.
 2. **Two versions that disagree are distrusted.** When the plain and HTML parts
-   disagree about any amount or date, or hidden HTML carries an amount, every
-   field the review screen shows is **flagged** (confidence below amber), so
-   the user has to check each one.
+   contradict each other about an amount, a date or a currency, or hidden HTML
+   carries an amount the user cannot see, every field the review screen shows
+   is **flagged** (confidence below amber), so the user has to check each one.
+   Both tests are deliberately narrow, because ordinary mail would otherwise
+   trip them: a plain part is usually an abbreviated copy of the HTML, so only
+   a figure each side has and the other lacks counts as a contradiction, and a
+   hidden preheader that repeats the email's own price tells the user nothing
+   they cannot already see.
 3. **A known service has to come from its own domain.** A service in SubTrak's
    catalog only goes green when the From address is that service's domain or a
    subdomain of it (`pipeline.SERVICE_DOMAINS`: Netflix from `netflix.com`).
@@ -93,8 +98,9 @@ corrects, not a green one they trust.
 - The From header can itself be forged. Gmail's SPF and DMARC checks catch
   most forgeries of big senders like Netflix before they reach the inbox, but
   SubTrak doesn't read those results yet (`Authentication-Results`).
-- Hidden-text detection covers inline styles and simple class rules. CSS that
-  hides text through selectors, media queries or positioning off-screen isn't
-  caught, but parts that disagree still are.
+- Hidden-text detection covers inline styles and simple class rules, for the
+  background as well as for the hiding, so white text on a brand-coloured band
+  is still read. CSS that hides text through selectors, media queries or
+  positioning off-screen isn't caught, but parts that disagree still are.
 - The live eval (`eval-live` label) hasn't been re-run on these four emails
   yet. The offline replay passes.

@@ -371,3 +371,82 @@ def test_the_same_figures_written_differently_are_not_a_disagreement():
     )
 
     assert email.suspicion == ()
+
+
+def test_plain_and_html_parts_that_disagree_on_a_currency_are_distrusted():
+    email = gmail.parse_message(
+        multipart(
+            part("text/plain", "You paid EUR 45.00 per month."),
+            part("text/html", "<p>You paid <b>$45.00</b> per month.</p>"),
+        )
+    )
+
+    assert email.suspicion == (gmail.PARTS_DISAGREE,)
+
+
+def test_an_unmarked_amount_does_not_disagree_with_a_marked_one():
+    # The plain part often drops the currency mark; it contradicts nothing.
+    email = gmail.parse_message(
+        multipart(
+            part("text/plain", "You paid 45.00 per month."),
+            part("text/html", "<p>You paid <b>$45.00</b> per month.</p>"),
+        )
+    )
+
+    assert email.suspicion == ()
+
+
+def test_a_plain_part_that_says_less_than_the_html_is_not_a_disagreement():
+    # A real alternative is an abbreviated copy, and the HTML keeps footers.
+    email = gmail.parse_message(
+        multipart(
+            part("text/plain", "You paid $10.99 per month."),
+            part(
+                "text/html",
+                "<p>You paid <b>$10.99</b> per month.</p><p>Other plans from $5.99.</p>",
+            ),
+        )
+    )
+
+    assert email.suspicion == ()
+
+
+def test_a_hidden_preheader_that_repeats_the_visible_price_is_not_distrusted():
+    # Senders hide a preheader above almost every receipt, price and all.
+    html = (
+        '<div style="display:none">Your receipt for $15.49 is ready</div>'
+        "<p>Netflix Premium. $15.49 per month.</p>"
+    )
+
+    email = gmail.parse_message(multipart(part("text/html", html)))
+
+    assert email.text == "Netflix Premium. $15.49 per month."
+    assert email.suspicion == ()
+
+
+def test_an_image_only_html_body_falls_back_to_the_plain_part():
+    # The HTML shows the receipt as a picture, so the plain part is the email.
+    email = gmail.parse_message(
+        multipart(
+            part("text/plain", "Receipt. Netflix Premium. $15.49 per month."),
+            part("text/html", '<body><a href="x"><img src="receipt.png" alt=""></a></body>'),
+        )
+    )
+
+    assert email.text == "Receipt. Netflix Premium. $15.49 per month."
+    assert email.suspicion == ()
+
+
+def test_white_text_on_a_dark_band_from_a_class_rule_is_still_visible():
+    html = (
+        "<style>.hero { background-color: #e50914; padding: 8px }</style>"
+        '<td class="hero"><p style="color:#ffffff">Netflix Premium. $15.49 per month.</p></td>'
+    )
+
+    assert gmail.html_to_text(html) == "Netflix Premium. $15.49 per month."
+
+
+def test_white_text_over_a_background_image_is_still_visible():
+    html = '<td background="hero.png"><p style="color:#fff">Paid $15.49.</p></td>'
+
+    assert gmail.html_to_text(html) == "Paid $15.49."

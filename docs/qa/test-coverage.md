@@ -41,7 +41,7 @@ the test harness (`collectCoverageFrom` in `mobile/jest.config.js`).
   (`src/test/routes.ts`), covering the loading, empty and error states that rule
   5 requires.
 - **AI evaluation:** the eval suite (`docs/ai/eval-suite.md`) replays a golden
-  set of 25 emails on every PR, and runs live against the model only when it is
+  set of 28 emails on every PR, and runs live against the model only when it is
   asked for.
 
 ## What isn't covered, and why
