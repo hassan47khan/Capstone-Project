@@ -15,29 +15,39 @@ Capstone project, CSC 325.
 | Ankit Dhakal | Product Owner |
 | Ahmed Rafi | DevOps |
 
-> **Vertical slice owners — Pending.** Per-sprint vertical slice owners are not yet assigned.
-> Record them here once the team agrees.
+**Who built what** (handoff specs in [`docs/handoff/`](docs/handoff/), one owner each):
+
+| Member | Built |
+| --- | --- |
+| Hassan | Design tokens, component library and navigation (`01`–`03`), the generated API client, the backend's outside services (Resend email, Celery and Redis, exchange rates, reminders and Expo push, the Gmail and extraction pipeline, Render deployment), the Android EAS build |
+| Christian | The data model, money engine and API with auth (`04`), auth screens (`05`), Home (`06`), the AI screens, Calendar, system states, shared plans and Family (`10`, `11`), price-increase alerts, push and the inbox, the CI/CD pipeline and the AI eval suite |
+| Ankit | Subscriptions (`07`), Analytics (`08`) and Settings (`09`) |
 
 ## Project Status
 
-The backend's stories are built, tested and live on Render. On mobile, the auth screens, Home, Analytics, Subscriptions and the Settings root are built; the AI and family screens are in review.
+Feature-complete for the course (December 2026). Every screen in handoffs `05`–`11` is built on
+`main` against the real API, and the backend is deployed to Render.
 
 | Area | State |
 | --- | --- |
-| Backend | Auth, subscriptions, analytics, trials, reminders and push, Gmail extraction, shared plans and the AI insight card are built. Deploys to Render from `render.yaml` ([runbook](docs/ops/backend-deploy.md)). See [Backend status](#backend-status). |
-| Mobile | Phase 0 complete — scaffold, Figma design tokens (light + dark), the handoff-02 component library with a dev gallery, API layer, mock backend, session, navigation tree from handoff 03 (auth gate, four tabs + add button, modals, deep links) plus the AI-epic routes from handoff 11. Built since: auth (05), Home (06), Analytics (08) and the Settings root (09). Calendar, Gmail extraction and shared plans are still placeholders on `main`. |
+| Backend | Auth with lockout and rotating sessions, subscriptions with price history, the Decimal money engine and analytics, trials, reminders and Expo push, exchange rates, Gmail extraction with a review queue, shared plans, Family, price-increase alerts and the AI insight card. Deploys to Render from `render.yaml` ([runbook](docs/ops/backend-deploy.md)). See [Backend status](#backend-status). |
+| Mobile | Auth (`05`), Home (`06`), Subscriptions (`07`), Analytics (`08`), Settings (`09`), Family (`10`), and the AI screens, Calendar, Trial Shield, shared plans, Notifications and system states (`11`), in light and dark themes. Android builds through EAS. |
 | CI/CD | One pipeline (Setup, Dependencies, Test, Deploy) runs on every push and pull request to `main`; Deploy ships tested commits to Render. `Test` is the required check — see [CI/CD Pipeline](#cicd-pipeline). Pull requests also run the AI eval suite in an Eval stage — see [AI Feature](#ai-feature-email-extraction). |
-| Docs | System design specification is done. Developer handoff specs `00`–`12` are in `docs/handoff/`. Team notes live in the `Capstone_CSC325/` Obsidian vault. |
+| Security | STRIDE threat model, dependency audit and accepted risks in [`docs/security/threat-model.md`](docs/security/threat-model.md). |
+| Not built | Contract-term reminders (US-18), account deletion and export, the server side of discreet notifications, and push on a real phone (#55). See [System Design Specification §0](docs/design/SubTrak%20%E2%80%94%20System%20Design%20Specification.md#0-as-built-december-2026). |
 
 ## Repository Structure
 
 ```
 .
-├── backend/          # Django + DRF API (teammates own this)
+├── backend/          # Django + DRF API
 │   ├── config/       # Django project settings, root URLconf, WSGI/ASGI entry points
-│   ├── core/         # Health check, landing page and shared utilities
-│   ├── accounts/     # Custom user model and /me
-│   ├── subscriptions/  # Subscription model (spike-sized for now)
+│   ├── core/         # Health check, error contract, clock, links, HTTP and shared utilities
+│   ├── accounts/     # Users, auth, lockout, sessions and /me
+│   ├── subscriptions/  # Subscriptions, money engine, analytics, trials, charges, shared plans
+│   ├── notifications/  # Reminders, Expo push and the in-app inbox
+│   ├── extraction/   # Gmail, the AI pipeline, review queue, prompts and eval suite
+│   ├── family/       # Family plan: members, roles, permissions, invitations
 │   ├── mongo_migrations/  # Migrations for Django's contrib apps on MongoDB
 │   ├── schema.yml    # Generated OpenAPI schema; CI fails if it is stale
 │   ├── manage.py     # Django's command-line utility
@@ -48,6 +58,11 @@ The backend's stories are built, tested and live on Render. On mobile, the auth 
 │   └── src/          # api/ components/ features/ navigation/ session/ theme/ test/
 ├── docs/design/      # System design specification, design notes, retired prototype PDF
 ├── docs/handoff/     # Developer handoff specs 00–12, one per task area
+├── docs/ai/          # AI eval reports and the prompt-injection write-up
+├── docs/ops/         # Deploy runbook (and the cost estimate)
+├── docs/qa/          # Contrast report by screen (and test coverage)
+├── docs/security/    # Threat model and dependency audit
+├── docs/project/     # Submission checklist, AI-use log, retrospective
 ├── Capstone_CSC325/  # Obsidian vault: shared team notes (see Contributing)
 ├── docker-compose.yml  # Local MongoDB (single-node replica set); CI uses it too
 ├── .github/workflows # pipeline.yml: the CI/CD pipeline
@@ -59,7 +74,9 @@ The backend's stories are built, tested and live on Render. On mobile, the auth 
 
 | Document | Location |
 | --- | --- |
-| System Design Specification | [docs/design/SubTrak — System Design Specification.md](docs/design/SubTrak%20%E2%80%94%20System%20Design%20Specification.md) |
+| System Design Specification (§0 lists what changed while building) | [docs/design/SubTrak — System Design Specification.md](docs/design/SubTrak%20%E2%80%94%20System%20Design%20Specification.md) |
+| Threat model and dependency audit | [docs/security/threat-model.md](docs/security/threat-model.md) |
+| Submission checklist, AI-use log, retrospective | [docs/project/](docs/project/) |
 | Developer handoff specs (per task) | [docs/handoff/](docs/handoff/) — start at [00-README.md](docs/handoff/00-README.md); team assignments in [12-team-assignments.md](docs/handoff/12-team-assignments.md) |
 | Visual design (source of truth) | Figma file `IKYivyJtmBYzJNQ7g8qPGc`, page "Full Integrated Prototype Epic A, B, C". Home is the exception: frame `4:2901` exists only in the original file `kyUS7F8bg4x7GpcPEF4UDN` |
 | Earlier visual prototype (retired) | `docs/design/SubTrak prototype.pdf` |
@@ -208,11 +225,16 @@ lives in `backend/schema.yml` and is also served at runtime.
 
 | Endpoint | Auth | Description |
 |----------|------|-------------|
-| `GET /api/v1/health/`     | public | Liveness. Reports MongoDB; 503 when it is unreachable |
-| `GET`/`PATCH /api/v1/me`  | JWT    | The signed-in user's profile |
-| `GET /api/v1/schema/`     | public | OpenAPI 3.0 document for this server |
-| `/admin/`                 | staff  | Django admin |
+| `GET /api/v1/health/`     | public | Liveness. Reports MongoDB, Redis and the worker; 503 when MongoDB is unreachable |
+| `/api/v1/auth/…`          | public | Register, verify, login, refresh, password reset (logout and `auth/me` need the JWT) |
+| `/api/v1/…`               | JWT    | Everything else: `me`, subscriptions, analytics, trials, charges, reminders and notifications, Gmail and extractions, shared plans, family |
+| `GET /api/v1/schema/`     | public | OpenAPI document for this server |
+| `/<DJANGO_ADMIN_PATH>/`   | staff  | Django admin (`/admin/` locally) |
 | `/`                       | public | Placeholder landing page |
+
+The full contract, every path with its request, response and error shapes, is
+[`backend/schema.yml`](backend/schema.yml) (OpenAPI 3.1). Open it in any OpenAPI viewer, such as
+[editor.swagger.io](https://editor.swagger.io/), or run the server and fetch `/api/v1/schema/`.
 
 ### Deploying
 
@@ -305,11 +327,11 @@ All run from `mobile/`.
 
 ### Mobile status
 
-Phase 0 is complete: the Expo scaffold, design tokens, 20 UI primitives with
-tests, the API layer, the mock backend, session handling and the navigation
-shell, including the AI-epic routes from handoff 11. On top of it, the auth
-screens (05), Home (06), Subscriptions (07), Analytics (08) and Settings (09) are
-built. The AI-epic screens (11) are still placeholders. See [mobile/CLAUDE.md](mobile/CLAUDE.md).
+Every screen in handoffs `05`–`11` is built: auth (05), Home (06), Subscriptions
+(07), Analytics (08), Settings (09), Family (10), and the AI screens, Calendar,
+Trial Shield, shared plans, Notifications and system states (11), on top of the
+Expo scaffold, design tokens, component library, API layer, mock backend, session
+handling and navigation shell. See [mobile/CLAUDE.md](mobile/CLAUDE.md).
 
 The tokens follow the Figma design: DM Serif Display and DM Sans, with light and
 dark themes that follow the phone's setting. Components read colours through
@@ -324,10 +346,14 @@ switches off or cross-fades when the phone's Reduce Motion setting is on. In a
 development build, **Settings → Component gallery** shows every component in
 every state, with a light/dark switch.
 
-There is no device or simulator on the development machine. What is verified is
-`tsc`, ESLint, Prettier and Jest (419 tests, re-run 2026-10-20). Layout, font
-scaling, the live light/dark switch and native modules are **not** verified. Run
-the app in Expo Go on a phone to check those.
+Accessibility: every input has a label, every tappable element has a role and a
+spoken label (or is deliberately hidden inside a larger control), animations
+respect Reduce Motion, and every screen's colours pass WCAG AA in both themes
+([`docs/qa/contrast-by-screen.md`](docs/qa/contrast-by-screen.md)).
+
+`tsc`, ESLint, Prettier and Jest (1,335 tests, 2026-12-02) run in CI. The app has
+been run on an Android emulator and an EAS development build; iOS and push on a
+real phone have not been tried.
 
 ## CI/CD Pipeline
 
@@ -592,8 +618,8 @@ A new teammate can ship a change without asking anyone:
 
 ## Screenshots
 
-> **Pending.** Add screenshots of the Home, Subscriptions and Insights screens once the Epic C
-> screens are built (Phase 2).
+The [Figma prototype](#prototype) shows every screen as designed, and the final demo video walks
+through the built app (link in the [submission checklist](docs/project/submission-checklist.md)).
 
 ## Contributing
 

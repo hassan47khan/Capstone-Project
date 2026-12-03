@@ -44,6 +44,11 @@ ALLOWED_HOSTS = [h for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(","
 if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
     ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
 
+# Where Django admin is mounted. Its login has no lockout of its own, so a
+# deployed server sets a path nobody would guess (spec section 11). Always
+# ends in exactly one slash; locally it stays at admin/.
+ADMIN_PATH = (os.environ.get("DJANGO_ADMIN_PATH", "").strip().strip("/") or "admin") + "/"
+
 # Pins "today" for every user (core/clock.py), e.g. SUBTRAK_TODAY=2026-10-01 to
 # demo the seed dataset as of SEED_TODAY. Unset, today is each user's local date.
 SUBTRAK_TODAY = (
