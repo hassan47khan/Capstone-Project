@@ -12,7 +12,14 @@ import {
   upcomingRangeFor,
 } from '@/test/subscriptionFixtures';
 
-import { MAX_RANGE_DAYS, pastBillsFor, pastYearKey, pastYearRange } from './pastBills';
+import {
+  CLOCK_SKEW_DAYS,
+  MAX_RANGE_DAYS,
+  pastBillsFor,
+  pastYearKey,
+  pastYearRange,
+  serverTodayFrom,
+} from './pastBills';
 
 const daysBetween = (a: string, b: string) =>
   (Date.parse(b) - Date.parse(a)) / 86_400_000;
@@ -50,22 +57,42 @@ function upcoming(items: UpcomingBill[]): Upcoming {
 const plain = { id: 'sub-a', trial_ends_on: null };
 
 describe('pastYearRange', () => {
-  it('asks for the 365 days before today plus tomorrow: the server maximum', () => {
+  it('asks for the server maximum, ending past today so a slow clock still fits', () => {
     const range = pastYearRange('2026-10-23');
-    expect(range).toEqual({ start: '2025-10-23', end: '2026-10-24' });
+    expect(range).toEqual({ start: '2025-10-25', end: '2026-10-26' });
     expect(daysBetween(range.start, range.end)).toBe(MAX_RANGE_DAYS);
+    // The window is built from the phone's date, so it has to reach past it:
+    // a server whose today is ahead is still inside it, and the charges it
+    // has made are asked for rather than silently left out.
+    expect(daysBetween('2026-10-23', range.end)).toBe(CLOCK_SKEW_DAYS);
   });
 
   it('counts days, not months, across a leap day and a year end', () => {
     expect(pastYearRange('2028-03-01')).toEqual({
-      start: '2027-03-02',
-      end: '2028-03-02',
+      start: '2027-03-04',
+      end: '2028-03-04',
     });
     expect(pastYearRange('2026-12-31')).toEqual({
-      start: '2025-12-31',
-      end: '2027-01-01',
+      start: '2026-01-02',
+      end: '2027-01-03',
     });
-    expect(daysBetween('2027-03-02', '2028-03-02')).toBe(MAX_RANGE_DAYS);
+    expect(daysBetween('2027-03-04', '2028-03-04')).toBe(MAX_RANGE_DAYS);
+  });
+});
+
+describe('serverTodayFrom', () => {
+  it("reads the server's today back off any bill: bill_date minus days_until", () => {
+    expect(
+      serverTodayFrom(upcoming([bill({ bill_date: '2026-09-12', days_until: -19 })])),
+    ).toBe('2026-10-01');
+    // Across a month end, and for a bill that is still to come.
+    expect(
+      serverTodayFrom(upcoming([bill({ bill_date: '2026-11-03', days_until: 33 })])),
+    ).toBe('2026-10-01');
+  });
+
+  it('is null when the window came back empty: nothing to read it from', () => {
+    expect(serverTodayFrom(upcoming([]))).toBeNull();
   });
 });
 

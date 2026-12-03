@@ -38,7 +38,13 @@ import {
 } from '@/components';
 import { makeStyles, sizes, spacing } from '@/theme';
 
-import { getPastYear, pastBillsFor, pastYearKey, pastYearRange } from './pastBills';
+import {
+  getPastYear,
+  pastBillsFor,
+  pastYearKey,
+  pastYearRange,
+  serverTodayFrom,
+} from './pastBills';
 import { localToday } from './today';
 
 /** How many bills show before Show All. */
@@ -68,8 +74,13 @@ export function BillingHistory({
   const bills = useQuery({
     queryKey: pastYearKey(range.start),
     queryFn: () => getPastYear(range),
-    select: (data) => pastBillsFor(data, subscription),
-    // Nothing is fetched (or shown from the cache) until it's asked for.
+    select: (data) => ({
+      bills: pastBillsFor(data, subscription),
+      // The clock that decided which bills count, for the copy that talks
+      // about today. The phone's own date only if the window came back empty.
+      today: serverTodayFrom(data) ?? localToday(),
+    }),
+    // Nothing is fetched until it's asked for.
     enabled: open,
   });
 
@@ -85,17 +96,18 @@ export function BillingHistory({
       />
     );
   } else if (bills.data) {
-    const all = bills.data;
+    const { bills: all, today } = bills.data;
     const shown = expanded ? all : all.slice(0, BILLS_SHOWN);
     body =
       all.length === 0 ? (
         <Card style={styles.card} testID="billing-empty">
           <Text style={styles.empty}>{BILLING_COPY.empty}</Text>
           {/* Still in a free trial: say when the first charge comes. Not once
-              cancelled: a trial cancelled in time is never charged. */}
+              cancelled: a trial cancelled in time is never charged. On the
+              server's today, the clock that decided the list is empty. */}
           {subscription.status !== 'cancelled' &&
           subscription.trial_ends_on &&
-          subscription.trial_ends_on >= localToday() ? (
+          subscription.trial_ends_on >= today ? (
             <Text style={styles.caption}>
               {BILLING_COPY.firstCharge(formatDateLong(subscription.trial_ends_on))}
             </Text>
@@ -136,6 +148,9 @@ export function BillingHistory({
           ) : null}
         </>
       );
+    // Not while a retry is in flight: the query clears its error when the
+    // fetch starts, so this falls through to the skeleton on its own. A test
+    // holds a retry open to keep it that way.
   } else if (bills.isError) {
     body = (
       <ErrorState

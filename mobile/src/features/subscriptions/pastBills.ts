@@ -28,6 +28,20 @@ import type { DateOnly } from '@/api/types';
 /** The server's longest range: `end` at most 366 days after `start`. */
 export const MAX_RANGE_DAYS = 366;
 
+/**
+ * How far the server's today may run ahead of the phone's and still be inside
+ * the window we ask for.
+ *
+ * The window has to be built from the phone's date, because it is the only
+ * date we have before the first request. A device whose clock is slow would
+ * otherwise ask for a window that ends before the charges it is meant to
+ * show, and those charges would be missing with nothing to say so. Spending
+ * the slack at the recent end instead costs the oldest two days of the year —
+ * a sliver only an annual bill can land in, and one it leaves within two days
+ * anyway. `days_until` still decides what counts.
+ */
+export const CLOCK_SKEW_DAYS = 3;
+
 /** One past bill, as the list shows it. */
 export interface PastBill {
   date: DateOnly;
@@ -41,13 +55,28 @@ function addDays(day: DateOnly, days: number): DateOnly {
 }
 
 /**
- * The window to ask for: the 365 days before `today`, plus tomorrow. The
- * extra day covers a server whose today is ahead of the phone's (time zones);
- * `days_until` then drops whatever the server hasn't charged yet. 366 days in
- * all, the most the server allows.
+ * The window to ask for, the widest the server allows: it ends
+ * `CLOCK_SKEW_DAYS` after the phone's `today`, so a server whose today is
+ * ahead (time zones, or a slow device clock) is still inside it, and runs
+ * back MAX_RANGE_DAYS from there. `days_until` then drops whatever the server
+ * hasn't charged yet.
  */
 export function pastYearRange(today: DateOnly): { start: DateOnly; end: DateOnly } {
-  return { start: addDays(today, 1 - MAX_RANGE_DAYS), end: addDays(today, 1) };
+  const end = addDays(today, CLOCK_SKEW_DAYS);
+  return { start: addDays(end, -MAX_RANGE_DAYS), end };
+}
+
+/**
+ * The server's own today, read back from any bill in the response:
+ * `bill_date` minus `days_until`. Null when the account has no bills in the
+ * window at all, which is the one case where there is nothing to read it from.
+ *
+ * It lets the screen talk about today — "the first charge is on …" — on the
+ * same clock that decided which bills count, rather than the phone's.
+ */
+export function serverTodayFrom(upcoming: Upcoming): DateOnly | null {
+  const bill = upcoming.items[0];
+  return bill ? addDays(bill.bill_date, -bill.days_until) : null;
 }
 
 /**

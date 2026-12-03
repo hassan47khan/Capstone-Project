@@ -330,7 +330,7 @@ describe('billing history (US-15, #56)', () => {
 
     await showBills();
     expect(await screen.findByTestId('billing-list')).toBeOnTheScreen();
-    expect(seen).toEqual(['?start=2025-10-23&end=2026-10-24']);
+    expect(seen).toEqual(['?start=2025-10-25&end=2026-10-26']);
     expect(screen.queryByTestId('billing-show')).toBeNull();
   });
 
@@ -480,8 +480,34 @@ describe('billing history (US-15, #56)', () => {
     expect(screen.queryByText(/first charge/)).toBeNull();
   });
 
-  it('a trial that has ended has no first charge note (real seed: Hulu)', async () => {
+  // The phone here says Oct 23; the mock's days_until counts from the seed's
+  // Oct 1. Hulu's trial ends Oct 3: over by the phone's clock, still running
+  // by the server's — and the server's is the one that left the list empty.
+  it("the first charge date follows the server's clock, not the phone's", async () => {
     servePastYear(['sub-hulu']);
+    await renderDetail('sub-hulu');
+    await showBills();
+
+    expect(await screen.findByText(BILLING_COPY.empty)).toBeOnTheScreen();
+    expect(screen.getByText(BILLING_COPY.firstCharge('Oct 3, 2026'))).toBeOnTheScreen();
+  });
+
+  it('falls back to the phone when the window has no bills to read today off', async () => {
+    server.use(
+      http.get('*/analytics/upcoming', () =>
+        HttpResponse.json({
+          display_currency: 'USD',
+          start: '2025-10-25',
+          end: '2026-10-26',
+          total: null,
+          days: [],
+          tracking_since: null,
+          items: [],
+        }),
+      ),
+    );
+    // Over by the phone's Oct 23, the only clock left: no note.
+    detailWith('sub-hulu', { trial_ends_on: '2026-10-03' });
     await renderDetail('sub-hulu');
     await showBills();
 
@@ -524,6 +550,49 @@ describe('billing history (US-15, #56)', () => {
     await fireEvent.press(screen.getByTestId('billing-error-retry'));
     expect(await screen.findByTestId('billing-list')).toBeOnTheScreen();
     expect(screen.queryByTestId('billing-error')).toBeNull();
+  });
+
+  it('a retry in flight shows the skeleton, not the error it already showed', async () => {
+    // The second request is held open, so the moment after Try again is
+    // pressed can be inspected: the query clears its error when the fetch
+    // starts, so the section says it is working instead of leaving up a
+    // failure that is already answered and a button that looks dead.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let attempt = 0;
+    server.use(
+      http.get('*/analytics/upcoming', async () => {
+        attempt += 1;
+        if (attempt === 1) return HttpResponse.error();
+        await held;
+        return HttpResponse.json({
+          display_currency: 'USD',
+          start: '2025-10-25',
+          end: '2026-10-26',
+          total: null,
+          days: [],
+          tracking_since: null,
+          items: [],
+        });
+      }),
+    );
+    await renderDetail('sub-netflix');
+    await showBills();
+    await screen.findByTestId('billing-error');
+
+    await fireEvent.press(screen.getByTestId('billing-error-retry'));
+    expect(screen.queryByTestId('billing-error')).toBeNull();
+    expect(
+      screen.getByTestId('billing-loading', { includeHiddenElements: true }),
+    ).toBeTruthy();
+
+    // Released so nothing is left in flight. What arrives is not asserted
+    // here: a held response that follows a failed one never reaches the
+    // client under Jest (undici reuses the socket), and the retry's happy
+    // path is covered by the test above.
+    release();
   });
 
   it('offline says so instead of a generic error', async () => {
