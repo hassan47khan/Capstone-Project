@@ -18,10 +18,10 @@ export const SUCCESS_COPY = {
   queuedTitle: 'Saved — will sync',
   queuedBody: (name: string) =>
     `${name} will be added to your subscriptions when you're back online.`,
-  billingPrice: 'Billing price',
+  billingPrice: 'Billing Price',
   frequency: 'Frequency',
   viewDashboard: 'View on Dashboard',
-  addAnother: 'Add another',
+  addAnother: 'Add Another',
   // US-4: no exchange rate means it's left out of totals; say so, don't hide it.
   noRate: (currency: string) =>
     `Not in your monthly total yet: there's no exchange rate for ${currency}.`,

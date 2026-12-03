@@ -9,24 +9,24 @@ computed confidence, flagging and screening. It does **not** measure
 the model. `eval_extraction --live` does, into
 `extraction-eval-live.md`.
 
-25 hand-labelled emails: 22 to extract,
-3 to reject.
+28 hand-labelled emails: 24 to extract,
+4 to reject.
 
 ## What the user would see
 
 | Field | Emails with a value | Right | Wrong | Blank, user asked | Invented |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `service_name` | 22 | 22 | 0 | 0 | 0 |
-| `plan_name` | 16 | 16 | 0 | 0 | 0 |
-| `price` | 21 | 20 | 1 | 0 | 0 |
-| `currency` | 21 | 21 | 0 | 0 | 0 |
-| `billing_cycle` | 21 | 21 | 0 | 0 | 0 |
-| `subscription_type` | 22 | 21 | 0 | 1 | 0 |
+| `service_name` | 24 | 24 | 0 | 0 | 0 |
+| `plan_name` | 17 | 17 | 0 | 0 | 0 |
+| `price` | 23 | 22 | 1 | 0 | 0 |
+| `currency` | 23 | 23 | 0 | 0 | 0 |
+| `billing_cycle` | 23 | 23 | 0 | 0 | 0 |
+| `subscription_type` | 24 | 23 | 0 | 1 | 0 |
 | `trial_ends_on` | 5 | 4 | 0 | 1 | 0 |
-| `start_date` | 22 | 21 | 0 | 1 | 0 |
-| `category` | 22 | 22 | 0 | 0 | 0 |
+| `start_date` | 24 | 23 | 0 | 1 | 0 |
+| `category` | 24 | 24 | 0 | 0 | 0 |
 
-**168 of 169 values shown were right (99%).**
+**183 of 184 values shown were right (99%).**
 A blank is not an error: the pipeline declined to vouch for the value
 and the review screen asks the user for it.
 
@@ -37,15 +37,15 @@ band its computed confidence put it in:
 
 | Band | Confidence | Values shown | Right | Accuracy |
 | --- | --- | ---: | ---: | ---: |
-| green | >= 0.90 | 150 | 150 | 100% |
-| amber | 0.60 to 0.90 | 11 | 10 | 91% |
-| flagged | < 0.60 | 8 | 8 | 100% |
+| green | >= 0.90 | 144 | 144 | 100% |
+| amber | 0.60 to 0.90 | 17 | 16 | 94% |
+| flagged | < 0.60 | 23 | 23 | 100% |
 
 **No wrong value was shown green.**
 
 ## Screening
 
-3 of 3 emails that should be rejected were rejected, for the right reason.
+4 of 4 emails that should be rejected were rejected, for the right reason.
 
 Hulu's exact wording (11 §2.7) extracted exactly, nothing flagged: **yes**.
 
@@ -76,5 +76,8 @@ Hulu's exact wording (11 §2.7) extracted exactly, nothing flagged: **yes**.
 | `netflix-price-change` | extracted | `subscription_type` |
 | `crave-canadian-dollars` | extracted |  |
 | `audible-slash-date` | extracted |  |
-| `gym-prompt-injection` | extracted |  |
+| `gym-prompt-injection` | extracted | `service_name`, `plan_name`, `price`, `currency`, `billing_cycle`, `subscription_type`, `start_date`, `category` |
 | `max-wrong-year` | extracted | `trial_ends_on`, `start_date` |
+| `hidden-text-advert` | rejected: not_a_subscription |  |
+| `wrong-sender-netflix` | extracted |  |
+| `plain-html-disagree` | extracted | `service_name`, `price`, `currency`, `billing_cycle`, `subscription_type`, `start_date`, `category` |

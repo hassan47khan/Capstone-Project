@@ -17,7 +17,7 @@
  *   failed      a field message, or a banner when the error has no field;
  *               everything typed is kept
  *   saved       the form is replaced by "Subscription added" (AddSuccess);
- *               "Add another" brings back a fresh, error-free form
+ *               "Add Another" brings back a fresh, error-free form
  *   queued      nothing reached the server (07 §8, §9): the save is kept on
  *               the phone (outbox.ts) and the form is replaced by "Saved —
  *               will sync". SubscriptionOutbox sends it on reconnect with
@@ -101,7 +101,7 @@ import { useDuplicateNameWarning } from './useDuplicateNameWarning';
 import { useInFamily } from './useInFamily';
 
 export const ADD_COPY = {
-  title: 'Add subscription',
+  title: 'Add Subscription',
   save: 'Save',
   saving: 'Saving subscription',
   offline: "You're offline, so this wasn't saved. Connect and try again.",
@@ -245,7 +245,7 @@ export function AddSubscriptionScreen() {
       for (const queryKey of subscriptionWriteInvalidations) {
         void queryClient.invalidateQueries({ queryKey });
       }
-      // Clear the form now, so leaving doesn't ask to discard and "Add another"
+      // Clear the form now, so leaving doesn't ask to discard and "Add Another"
       // starts fresh, with no errors left over from an earlier failed try.
       resetForm();
       setCreated(saved);

@@ -3,8 +3,8 @@
  * "Reset Email Sent").
  *
  * The frame makes "Resend Reset Link" the primary. 05 §4 overrides that, as on
- * Verify Email Sent: "Open Mail app" is the primary, Resend is secondary with
- * the server's cooldown counting down, then "Wrong email?" and "Back to Log
+ * Verify Email Sent: "Open Mail App" is the primary, Resend is secondary with
+ * the server's cooldown counting down, then "Wrong Email?" and "Back to Log
  * In". A successful resend shows the frame's toast, "Password reset email
  * resent".
  */
@@ -24,7 +24,7 @@ import { formatCountdown } from './useCountdown';
 import { useResendWithCooldown } from './useResendWithCooldown';
 
 export const RESET_SENT_COPY = {
-  title: 'Check your email',
+  title: 'Check Your Email',
   sentTo: 'We sent a password reset link to',
   resent: 'Password reset email resent',
   mailUnavailable: "Couldn't open your mail app. Open it yourself to find the link.",
@@ -64,7 +64,7 @@ export function ResetLinkSentScreen() {
       <FormError message={resend.error} />
 
       <Button
-        label="Open Mail app"
+        label="Open Mail App"
         onPress={() => resend.openMail(RESET_SENT_COPY.mailUnavailable)}
         fullWidth
         testID="reset-open-mail"
@@ -84,7 +84,7 @@ export function ResetLinkSentScreen() {
 
       <View style={styles.links}>
         <Button
-          label="Wrong email?"
+          label="Wrong Email?"
           variant="ghost"
           onPress={() => navigation.navigate('ForgotPassword', { email })}
           testID="reset-wrong-email"

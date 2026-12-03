@@ -26,7 +26,7 @@ from pathlib import Path
 
 from subscriptions.seed import CATALOG
 
-from . import llm, pipeline
+from . import gmail, llm, pipeline
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "emails.json"
 REPORTS = Path(__file__).resolve().parents[2] / "docs" / "ai"
@@ -48,11 +48,23 @@ def load(path: Path = FIXTURES) -> dict:
 
 
 def source_of(case: dict) -> pipeline.Source:
+    """A fixture as the pipeline sees it. A fixture with `parts` (a plain and an
+    HTML body) is read the way a scan reads Gmail, hidden text and all."""
+    received = date.fromisoformat(case["received_on"])
+    text, suspicion = case.get("text", ""), ()
+    if "parts" in case:
+        parts = case["parts"]
+        text, suspicion = gmail.read_bodies(
+            [parts["plain"]] if parts.get("plain") else [],
+            [parts["html"]] if parts.get("html") else [],
+            received,
+        )
     return pipeline.Source(
         sender=case["sender"],
         subject=case["subject"],
-        text=case["text"],
-        received_on=date.fromisoformat(case["received_on"]),
+        text=text,
+        received_on=received,
+        suspicion=suspicion,
     )
 
 

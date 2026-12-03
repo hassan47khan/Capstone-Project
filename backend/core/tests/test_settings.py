@@ -136,3 +136,11 @@ def test_the_suite_can_never_send_real_mail():
     from django.conf import settings as live
 
     assert live.MAILERS["default"]["BACKEND"] == "django.core.mail.backends.locmem.EmailBackend"
+
+
+def test_admin_stays_at_admin_unless_a_path_is_set():
+    assert read_setting("ADMIN_PATH", DJANGO_ADMIN_PATH="") == "'admin/'"
+
+
+def test_the_admin_path_is_trimmed_to_one_trailing_slash():
+    assert read_setting("ADMIN_PATH", DJANGO_ADMIN_PATH=" /staff-7f3k/ ") == "'staff-7f3k/'"
