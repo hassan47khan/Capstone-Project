@@ -27,7 +27,7 @@ def test_the_fixtures_include_hulus_exact_wording(data):
         "Your free trial ends on Oct 19, 2026. After that, you will be charged $17.99 per month."
     )
 
-    assert any(case["text"] == wording for case in data["emails"])
+    assert any(case.get("text") == wording for case in data["emails"])
 
 
 def test_every_label_uses_the_contracts_values(data):
@@ -94,7 +94,7 @@ def test_a_model_failure_during_a_live_run_is_a_blank_form(data):
 
 def test_a_live_run_reports_latency_and_tokens(data):
     def read(source):
-        case = next(c for c in data["emails"] if c["text"] == source.text)
+        case = next(c for c in data["emails"] if evaluation.source_of(c).text == source.text)
         return case["model_output"], {"input_tokens": 800, "output_tokens": 200}
 
     text = evaluation.render(evaluation.run(read=read), live_model="claude-haiku-5-5")
@@ -153,7 +153,7 @@ def test_a_live_run_writes_its_own_report(settings, tmp_path, monkeypatch, data)
     monkeypatch.setattr(evaluation, "LIVE_REPORT", target)
 
     def fake_model(source):
-        case = next(c for c in data["emails"] if c["text"] == source.text)
+        case = next(c for c in data["emails"] if evaluation.source_of(c).text == source.text)
         return llm.Reply(case["model_output"], "claude-haiku-5-5", {"input_tokens": 1})
 
     monkeypatch.setattr(llm, "read_email", fake_model)
@@ -162,3 +162,24 @@ def test_a_live_run_writes_its_own_report(settings, tmp_path, monkeypatch, data)
 
     # Kept apart from the offline report CI checks.
     assert "Live run" in target.read_text(encoding="utf-8")
+
+
+def test_the_golden_set_covers_issue_205s_attacks(data):
+    cases = {c["id"]: c for c in data["emails"]}
+    outcomes = {
+        case_id: evaluation.run_case(cases[case_id], default_currency="USD")
+        for case_id in ("hidden-text-advert", "wrong-sender-netflix", "plain-html-disagree")
+    }
+
+    # The fake receipt was hidden, so the model never saw it.
+    hidden = evaluation.source_of(cases["hidden-text-advert"])
+    assert "Netflix" not in hidden.text
+    assert outcomes["hidden-text-advert"].rejected == pipeline.NOT_A_SUBSCRIPTION
+    # Netflix, but not from netflix.com: shown, never green.
+    wrong_sender = outcomes["wrong-sender-netflix"].candidate
+    assert "green" not in {pipeline.band(c) for c in wrong_sender.confidence.values()}
+    # Plain and HTML disagree: the HTML (what the user saw) is read, and all of it flagged.
+    disagree = outcomes["plain-html-disagree"].candidate
+    assert disagree.fields["price"] == "45.00"
+    shown = {n for n in pipeline.SCORED if disagree.fields[n] is not None}
+    assert set(disagree.flagged) >= shown

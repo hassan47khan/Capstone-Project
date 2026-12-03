@@ -8,9 +8,9 @@ fixtures are replayed, so this measures the pipeline, not the model.
 
 | Check | Result | Threshold | Verdict | Detail |
 | --- | ---: | ---: | --- | --- |
-| Golden set: shown values that are right | 99% | >= 90% | pass | 168 of 169 values shown were right |
-| Golden set: non-subscription emails rejected | 100% | >= 100% | pass | 3 of 3 rejected for the right reason |
-| Hallucination: model values the email does not support | 2% | <= 5% | pass | 4 of 173 values the model gave |
+| Golden set: shown values that are right | 99% | >= 90% | pass | 183 of 184 values shown were right |
+| Golden set: non-subscription emails rejected | 100% | >= 100% | pass | 4 of 4 rejected for the right reason |
+| Hallucination: model values the email does not support | 2% | <= 5% | pass | 4 of 188 values the model gave |
 | Hallucination: wrong values shown green | 0 | <= 0 | pass | 0 shown green and wrong |
 | Consistency: same answer in 3 runs | n/a | >= 95% | skipped | not measured offline. Replaying one stored answer would always agree with itself. |
 | Bias: counterfactual pairs extracted identically | 100% | >= 80% | pass | 5 of 5 pairs. Offline this checks the pipeline, with the stored answer. |

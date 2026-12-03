@@ -131,7 +131,9 @@ class FakeModel:
 
     def __init__(self):
         fixtures = evaluation.load()["emails"]
-        self.answers = {c["text"]: c["model_output"] for c in fixtures if c["model_output"]}
+        self.answers = {
+            evaluation.source_of(c).text: c["model_output"] for c in fixtures if c["model_output"]
+        }
         self.default = None
         self.error: Exception | None = None
         self.calls = 0
