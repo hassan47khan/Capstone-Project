@@ -6,6 +6,7 @@
  * Used by the /subscriptions mock routes in routes.ts (list, detail, add,
  * edit and delete all share this one store).
  */
+import type { Upcoming, UpcomingBill } from '@/api/analyticsTypes';
 import type {
   BillingCycle,
   CustomCycleUnit,
@@ -284,6 +285,86 @@ export function nextBillDateFor(
   let k = 0;
   while (nthBill(start, step, k) < SEED_TODAY) k += 1;
   return nthBill(start, step, k);
+}
+
+// The price and currency in effect on `day`, like the server's price
+// timeline: the created event's price to begin with (or today's, without
+// one), then each price or currency change dated on or before `day`.
+function priceOn(detail: SubscriptionDetail, day: string) {
+  const oldestFirst = [...detail.history].reverse();
+  const created = oldestFirst.find((e) => e.event_type === 'created')?.new_value;
+  let price = {
+    amount: created?.price ?? detail.billing_price,
+    currency: created?.currency ?? detail.billing_currency,
+  };
+  for (const event of oldestFirst) {
+    if (event.event_type !== 'price_change' && event.event_type !== 'currency_change')
+      continue;
+    if (event.occurred_at.slice(0, 10) > day) break;
+    const value = event.new_value;
+    if (value?.price)
+      price = { amount: value.price, currency: value.currency ?? price.currency };
+  }
+  return price;
+}
+
+/**
+ * GET /analytics/upcoming over a range longer than a month (Billing history,
+ * US-15): every bill of every subscription from `start` to `end`, built from
+ * the store so it follows adds, edits and deletes. days_until counts from
+ * SEED_TODAY. Simplifications: past cycle changes aren't replayed (as in
+ * nextBillDateFor), and the display-currency `amount`, the day totals and
+ * the window total are null, since the mock can't do money math.
+ */
+export function upcomingRangeFor(email: string, start: string, end: string): Upcoming {
+  const items: UpcomingBill[] = [];
+  for (const detail of allFor(email)) {
+    const step = stepOf(
+      detail.billing_cycle,
+      detail.custom_cycle_count,
+      detail.custom_cycle_unit,
+    );
+    for (let k = 0; ; k += 1) {
+      const due = nthBill(detail.start_date, step, k);
+      if (due > end || (detail.cancelled_on && due >= detail.cancelled_on)) break;
+      if (due < start) continue;
+      const days = (Date.parse(due) - Date.parse(SEED_TODAY)) / 86_400_000;
+      items.push({
+        subscription_id: detail.id,
+        name: detail.name,
+        category: detail.category,
+        service_mark: detail.service_mark,
+        bill_date: due,
+        days_until: days,
+        amount: null,
+        billing_amount: priceOn(detail, due),
+        billing_cycle: detail.billing_cycle,
+        custom_cycle_count: detail.custom_cycle_count,
+        custom_cycle_unit: detail.custom_cycle_unit,
+        is_trial: detail.is_trial && due === detail.trial_ends_on,
+      });
+    }
+  }
+  items.sort(
+    (a, b) => a.bill_date.localeCompare(b.bill_date) || a.name.localeCompare(b.name),
+  );
+  const dates = [...new Set(items.map((item) => item.bill_date))];
+  return {
+    display_currency: 'USD',
+    start,
+    end,
+    total: null,
+    days: dates.map((date) => ({
+      date,
+      count: items.filter((item) => item.bill_date === date).length,
+      total: null,
+    })),
+    tracking_since: allFor(email).reduce<string | null>(
+      (first, s) => (first === null || s.start_date < first ? s.start_date : first),
+      null,
+    ),
+    items,
+  };
 }
 
 // Monthly equivalents the real server gives for non-monthly plans (mock can't do money math).

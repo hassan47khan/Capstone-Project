@@ -71,6 +71,7 @@ import {
   subscriptionDetailFor,
   subscriptionListFor,
   updateMockSubscription,
+  upcomingRangeFor,
 } from './subscriptionFixtures';
 
 import {
@@ -626,12 +627,18 @@ export const routes: Route[] = [
   {
     method: 'GET',
     pattern: '/analytics/upcoming',
-    // A start/end range is the Calendar's month (11 §1); `days` is Home's window.
-    handler: protectedRoute((request, account) =>
-      request.query.start
-        ? ok(upcomingMonthFor(account.profile.email, request.query.start))
-        : ok(contractHomeFor(account.profile.email).upcoming),
-    ),
+    // A start/end range inside one month is the Calendar's month (11 §1); a
+    // longer one is Billing history's past year (US-15), built from the
+    // subscription store; `days` is Home's window.
+    handler: protectedRoute((request, account) => {
+      const { start, end } = request.query;
+      if (start && end && start.slice(0, 7) !== end.slice(0, 7)) {
+        return ok(upcomingRangeFor(account.profile.email, start, end));
+      }
+      return start
+        ? ok(upcomingMonthFor(account.profile.email, start))
+        : ok(contractHomeFor(account.profile.email).upcoming);
+    }),
   },
 
   {

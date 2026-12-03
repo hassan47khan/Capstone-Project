@@ -8,7 +8,8 @@
  * States (07 §9)
  *   loading     skeletons for the header, rows and chart
  *   loaded      header with the ⋯ menu (Delete), detail rows, price history
- *               chart, Edit, Mark as cancelled
+ *               chart, billing history (BillingHistory.tsx, US-15), Edit,
+ *               Mark as cancelled
  *   cancelled   "Cancelled" badge, a Saved per year row, no Mark as cancelled
  *   not found   "Not found" + Go back (404 means missing OR not yours)
  *   failed      full-screen error + Try again
@@ -53,6 +54,7 @@ import {
 } from '@/theme';
 
 import { getSubscription, type SubscriptionDetail } from './api';
+import { BillingHistory } from './BillingHistory';
 import { describeCycle } from './formRules';
 import { PriceHistoryChart } from './PriceHistoryChart';
 import { CancelSubscriptionSheet } from './CancelSubscriptionSheet';
@@ -214,6 +216,9 @@ export function SubscriptionDetailScreen() {
           summary={describePriceHistory(series)}
         />
       </View>
+
+      {/* Billing history (US-15): its own request, loading and error. */}
+      <BillingHistory subscription={sub} />
 
       {/* Actions (07 §4): Edit, then Mark as cancelled. Delete goes in the ⋯ menu. */}
       <View style={styles.actions}>
