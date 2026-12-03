@@ -28,7 +28,7 @@ function Stub() {
   );
 }
 
-async function renderCategory(slug: string, name: string) {
+async function renderCategory(slug: string, name: string, from?: 'Home' | 'Analytics') {
   await tokenStore.setRefreshToken(`mock-refresh-${MOCK_EMAILS.full}`);
   await renderWithProviders(
     <SessionProvider>
@@ -37,7 +37,7 @@ async function renderCategory(slug: string, name: string) {
           <Stack.Screen
             name="CategoryDetail"
             component={CategoryDetailScreen}
-            initialParams={{ slug, name }}
+            initialParams={{ slug, name, from }}
           />
           <Stack.Screen name="SubscriptionDetail" component={Stub} />
         </Stack.Navigator>
@@ -89,6 +89,13 @@ describe('Entertainment with the seed data', () => {
     await renderCategory('entertainment', 'Entertainment');
     expect(
       await screen.findByRole('button', { name: /back to home/i }),
+    ).toBeOnTheScreen();
+  });
+
+  it('opened from Analytics, back names Analytics', async () => {
+    await renderCategory('entertainment', 'Entertainment', 'Analytics');
+    expect(
+      await screen.findByRole('button', { name: /back to analytics/i }),
     ).toBeOnTheScreen();
   });
 });

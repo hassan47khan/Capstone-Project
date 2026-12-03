@@ -1,5 +1,5 @@
 /**
- * Check your email and Email confirmed (05 §4, §8; US-1), against the shared
+ * Check Your Email and Email Confirmed (05 §4, §8; US-1), against the shared
  * mock routes.
  */
 import { NavigationContainer, useRoute } from '@react-navigation/native';
@@ -71,8 +71,8 @@ beforeEach(async () => {
   await tokenStore.clear();
 });
 
-describe('Check your email (05 §4)', () => {
-  it('names the inbox and makes Open Mail app the primary', async () => {
+describe('Check Your Email (05 §4)', () => {
+  it('names the inbox and makes Open Mail App the primary', async () => {
     await renderAt('VerifyEmailSent', { email: 'new@subtrak.test' });
 
     expect(screen.getByRole('header', { name: VERIFY_COPY.title })).toBeOnTheScreen();
@@ -82,7 +82,7 @@ describe('Check your email (05 §4)', () => {
     ).toBeTruthy();
     // Order is the hierarchy: primary, then Resend, then the two links.
     const labels = screen.getAllByRole('button').map((b) => b.props.accessibilityLabel);
-    expect(labels).toEqual(['Open Mail app', 'Resend', 'Wrong email?', 'Back to Log In']);
+    expect(labels).toEqual(['Open Mail App', 'Resend', 'Wrong Email?', 'Back to Log In']);
   });
 
   it('opens the mail app', async () => {
@@ -225,7 +225,7 @@ describe('Check your email (05 §4)', () => {
     expect(await screen.findByText(MOCK_EMAILS.full)).toBeOnTheScreen();
   });
 
-  it('Wrong email? goes back to Register with the email filled in', async () => {
+  it('Wrong Email? goes back to Register with the email filled in', async () => {
     await renderAt('VerifyEmailSent', { email: 'typo@subtrak.test' });
 
     await fireEvent.press(screen.getByTestId('verify-wrong-email'));
@@ -251,7 +251,7 @@ describe('Check your email (05 §4)', () => {
   });
 });
 
-describe('Email confirmed (05 §8)', () => {
+describe('Email Confirmed (05 §8)', () => {
   it('us1_confirms_the_link_then_continues_to_log_in', async () => {
     await renderAt('EmailConfirmed', { token: 'good' });
 
@@ -311,7 +311,7 @@ describe('Email confirmed (05 §8)', () => {
     expect(screen.getByTestId('session-status')).toHaveTextContent('authenticated');
   });
 
-  it('a signed-in user whose /me still says unverified goes back to Check your email', async () => {
+  it('a signed-in user whose /me still says unverified goes back to Check Your Email', async () => {
     server.use(
       http.get('*/me', () =>
         HttpResponse.json({

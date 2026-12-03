@@ -58,7 +58,7 @@ The navigation rules (03 §3):
 
 ## Where the design and the specification disagree
 
-Three deliberate overrides. Each follows section 7 of the build prompt.
+Deliberate overrides. Each follows section 7 of the build prompt.
 
 ### 1. Settings has three rows that do not exist
 
@@ -96,6 +96,29 @@ detail screen. Price-change detection is **US-19, Epic H** and is not built.
 `NoticeBanner` exists and renders **only when the API supplies a notice**
 (`Dashboard.notice`, currently always null). Hard-coding the banner would put a
 permanent fictional warning in front of every user.
+
+### 4. Title Case labels, category charts and the review banner (2026-11-25)
+
+After testing the build, these depart from the handoffs on purpose (PR #212).
+Where a handoff quotes the old wording or style, this note wins.
+
+- **Title Case for anything that acts as a title**: screen titles, section
+  headers, row and field labels, and buttons ("Connected Email", "Spending by
+  Category", "Confirm and Track", "Monthly Total"). Sentences, empty-state
+  messages, toasts and spoken accessibility sentences stay sentence case.
+  Button labels drawn by `src/components` (`ErrorState`'s "Try again" and "Go
+  back", `ListRow`'s "Next bill") are not changed yet, so "Try again" and "Go
+  back" stay sentence case everywhere until they are.
+- **Home's Spending by Category** (06 §2.3) is a vertical bar chart with a
+  colour legend, in a section that a chevron beside the heading folds away.
+  Each category is its own bordered box, and the chart scrolls sideways rather
+  than letting a column drop under 44pt. No "Other" grouping: that would mean
+  adding amounts on the client.
+- **Analytics' Spending by Category** (08 §2.2) rows are bordered boxes that
+  open the same Category screen as Home.
+- **The review banner** (11 §2.4, "Nothing is saved until you confirm.") is
+  bold 14 with a 2px `warning` border and icon instead of 12 Medium, because
+  it was easy to miss. Amber, not `danger`: nothing has gone wrong.
 
 ## What the design omitted
 
