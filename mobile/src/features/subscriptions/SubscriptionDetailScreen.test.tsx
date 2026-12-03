@@ -19,7 +19,11 @@ import { createTestQueryClient, flattenStyle, renderWithProviders } from '@/test
 import { server } from '@/test/server';
 import { alexUpcoming, alexUrgent } from '@/test/contractFixtures';
 import { handleMockRequest } from '@/test/routes';
-import { netflixDetail, subscriptionDetailFor } from '@/test/subscriptionFixtures';
+import {
+  netflixDetail,
+  subscriptionDetailFor,
+  upcomingRangeFor,
+} from '@/test/subscriptionFixtures';
 
 import {
   BILLING_CYCLES,
@@ -28,6 +32,7 @@ import {
   SUBSCRIPTION_STATUSES,
   TRIAL_DECISIONS,
 } from './api';
+import { BILLING_COPY } from './BillingHistory';
 import { PRICE_CHART_COPY } from './PriceHistoryChart';
 import { DETAIL_COPY, SubscriptionDetailScreen } from './SubscriptionDetailScreen';
 
@@ -266,5 +271,337 @@ describe('our types match the frozen contract', () => {
       .split('      enum:\n')[1]!
       .split('      type:')[0]!;
     expect(listItems(enumText)).toEqual([...ours]);
+  });
+});
+
+/** The accessible labels of the billing history rows, top to bottom. */
+const bills = () =>
+  screen.getAllByTestId('billing-row').map((r) => r.props.accessibilityLabel as string);
+
+/** One subscription's detail as the mock serves it, with some fields changed. */
+function detailWith(id: string, over: Record<string, unknown>) {
+  const base = subscriptionDetailFor(MOCK_EMAILS.full, id);
+  server.use(
+    http.get(`*/subscriptions/${id}`, () => HttpResponse.json({ ...base, ...over })),
+  );
+}
+
+/**
+ * The mock's past year (built from the subscription store), cut down to a few
+ * subscriptions. Alex's whole year is about 42 KB, and in Jest a mocked body
+ * over 16 KB never finishes arriving (MSW wraps it in Expo's ReadableStream,
+ * which undici reads no further than its first chunk). The app's own mock
+ * mode doesn't go through fetch, so it isn't affected.
+ */
+function servePastYear(ids: string[]) {
+  const seen: string[] = [];
+  server.use(
+    http.get('*/analytics/upcoming', ({ request }) => {
+      const url = new URL(request.url);
+      seen.push(url.search);
+      const year = upcomingRangeFor(
+        MOCK_EMAILS.full,
+        url.searchParams.get('start') ?? '',
+        url.searchParams.get('end') ?? '',
+      );
+      return HttpResponse.json({
+        ...year,
+        days: [],
+        items: year.items.filter((bill) => ids.includes(bill.subscription_id)),
+      });
+    }),
+  );
+  return seen;
+}
+
+/** Opens the section: the bills load on tap. */
+async function showBills() {
+  await fireEvent.press(await screen.findByTestId('billing-show'));
+}
+
+describe('billing history (US-15, #56)', () => {
+  it('nothing is fetched until Show Billing History is tapped', async () => {
+    const seen = servePastYear(['sub-netflix']);
+    await renderDetail('sub-netflix');
+
+    expect(await screen.findByText(BILLING_COPY.title)).toBeOnTheScreen();
+    expect(screen.getByText(BILLING_COPY.show)).toBeOnTheScreen();
+    expect(seen).toEqual([]);
+
+    await showBills();
+    expect(await screen.findByTestId('billing-list')).toBeOnTheScreen();
+    expect(seen).toEqual(['?start=2025-10-25&end=2026-10-26']);
+    expect(screen.queryByTestId('billing-show')).toBeNull();
+  });
+
+  it('us15_lists_past_bills_newest_first_and_shows_all_on_request', async () => {
+    // Spotify's bills are in the same response and must not show up here.
+    servePastYear(['sub-netflix', 'sub-spotify']);
+    await renderDetail('sub-netflix');
+    await showBills();
+
+    // The seed's today is Oct 1: Netflix's Oct 12 bill hasn't happened yet,
+    // and the $15.49 rise from Oct 1 hasn't been charged.
+    expect(await screen.findByTestId('billing-list')).toBeOnTheScreen();
+    expect(bills()).toEqual([
+      'Sep 12, 2026, $13.99',
+      'Aug 12, 2026, $13.99',
+      'Jul 12, 2026, $13.99',
+      'Jun 12, 2026, $13.99',
+      'May 12, 2026, $13.99',
+      'Apr 12, 2026, $13.99',
+    ]);
+    expect(screen.getByText(BILLING_COPY.source)).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText(BILLING_COPY.showAll(11)));
+    expect(bills()).toHaveLength(11);
+    expect(bills().at(-1)).toBe('Nov 12, 2025, $13.99');
+
+    await fireEvent.press(screen.getByText(BILLING_COPY.showFewer));
+    expect(bills()).toHaveLength(6);
+  });
+
+  it('a short history has no Show All (Headspace: every 2 months)', async () => {
+    servePastYear(['sub-headspace']);
+    await renderDetail('sub-headspace');
+    await showBills();
+
+    await screen.findByTestId('billing-list');
+    expect(bills()).toEqual([
+      'Aug 15, 2026, $12.99',
+      'Jun 15, 2026, $12.99',
+      'Apr 15, 2026, $12.99',
+      'Feb 15, 2026, $12.99',
+      'Dec 15, 2025, $12.99',
+    ]);
+    expect(screen.queryByTestId('billing-toggle')).toBeNull();
+  });
+
+  it('exactly 6 bills fit without Show All', async () => {
+    const six = ['04', '05', '06', '07', '08', '09'].map((month) => ({
+      subscription_id: 'sub-netflix',
+      name: 'Netflix',
+      category: null,
+      service_mark: null,
+      bill_date: `2026-${month}-12`,
+      days_until: -30,
+      amount: null,
+      billing_amount: { amount: '13.99', currency: 'USD' },
+      is_trial: false,
+    }));
+    server.use(
+      http.get('*/analytics/upcoming', () =>
+        HttpResponse.json({
+          display_currency: 'USD',
+          start: '2025-10-23',
+          end: '2026-10-24',
+          total: null,
+          days: [],
+          tracking_since: '2024-03-12',
+          items: six,
+        }),
+      ),
+    );
+    await renderDetail('sub-netflix');
+    await showBills();
+
+    await screen.findByTestId('billing-list');
+    expect(bills()).toHaveLength(6);
+    expect(screen.queryByTestId('billing-toggle')).toBeNull();
+  });
+
+  it("shows only what the server says went by, not the phone's today", async () => {
+    server.use(
+      http.get('*/analytics/upcoming', () =>
+        HttpResponse.json({
+          display_currency: 'USD',
+          start: '2025-10-23',
+          end: '2026-10-24',
+          total: null,
+          days: [],
+          tracking_since: '2024-03-12',
+          items: [
+            {
+              subscription_id: 'sub-netflix',
+              name: 'Netflix',
+              category: null,
+              service_mark: null,
+              bill_date: '2026-10-22',
+              days_until: -1,
+              amount: null,
+              billing_amount: { amount: '15.49', currency: 'USD' },
+              is_trial: false,
+            },
+            {
+              subscription_id: 'sub-netflix',
+              name: 'Netflix',
+              category: null,
+              service_mark: null,
+              // The phone says today is the 23rd; the server hasn't charged it.
+              bill_date: '2026-10-23',
+              days_until: 0,
+              amount: null,
+              billing_amount: { amount: '15.49', currency: 'USD' },
+              is_trial: false,
+            },
+          ],
+        }),
+      ),
+    );
+    await renderDetail('sub-netflix');
+    await showBills();
+
+    await screen.findByTestId('billing-list');
+    expect(bills()).toEqual(['Oct 22, 2026, $15.49']);
+  });
+
+  it('a trial still running says when the first charge comes', async () => {
+    servePastYear(['sub-hulu']);
+    detailWith('sub-hulu', { trial_ends_on: '2026-11-05' });
+    await renderDetail('sub-hulu');
+    await showBills();
+
+    expect(await screen.findByText(BILLING_COPY.empty)).toBeOnTheScreen();
+    expect(screen.getByText(BILLING_COPY.firstCharge('Nov 5, 2026'))).toBeOnTheScreen();
+  });
+
+  it('a trial cancelled in time is never charged, so no first charge date', async () => {
+    servePastYear(['sub-hulu']);
+    detailWith('sub-hulu', {
+      trial_ends_on: '2026-11-05',
+      status: 'cancelled',
+      cancelled_on: '2026-10-20',
+      next_bill_date: null,
+    });
+    await renderDetail('sub-hulu');
+    await showBills();
+
+    expect(await screen.findByText(BILLING_COPY.empty)).toBeOnTheScreen();
+    expect(screen.queryByText(/first charge/)).toBeNull();
+  });
+
+  // The phone here says Oct 23; the mock's days_until counts from the seed's
+  // Oct 1. Hulu's trial ends Oct 3: over by the phone's clock, still running
+  // by the server's — and the server's is the one that left the list empty.
+  it("the first charge date follows the server's clock, not the phone's", async () => {
+    servePastYear(['sub-hulu']);
+    await renderDetail('sub-hulu');
+    await showBills();
+
+    expect(await screen.findByText(BILLING_COPY.empty)).toBeOnTheScreen();
+    expect(screen.getByText(BILLING_COPY.firstCharge('Oct 3, 2026'))).toBeOnTheScreen();
+  });
+
+  it('falls back to the phone when the window has no bills to read today off', async () => {
+    server.use(
+      http.get('*/analytics/upcoming', () =>
+        HttpResponse.json({
+          display_currency: 'USD',
+          start: '2025-10-25',
+          end: '2026-10-26',
+          total: null,
+          days: [],
+          tracking_since: null,
+          items: [],
+        }),
+      ),
+    );
+    // Over by the phone's Oct 23, the only clock left: no note.
+    detailWith('sub-hulu', { trial_ends_on: '2026-10-03' });
+    await renderDetail('sub-hulu');
+    await showBills();
+
+    expect(await screen.findByText(BILLING_COPY.empty)).toBeOnTheScreen();
+    expect(screen.queryByText(/first charge/)).toBeNull();
+  });
+
+  it('shows a skeleton while the bills load', async () => {
+    servePastYear(['sub-netflix']);
+    await renderDetail('sub-netflix');
+    await showBills();
+
+    expect(
+      screen.getByTestId('billing-loading', { includeHiddenElements: true }),
+    ).toBeTruthy();
+    await screen.findByTestId('billing-list');
+  });
+
+  it('a failed load is its own error: the rest of Detail stays, and Try again loads it', async () => {
+    servePastYear(['sub-netflix']);
+    server.use(
+      http.get(
+        '*/analytics/upcoming',
+        () =>
+          HttpResponse.json(
+            { error: { code: 'server_error', message: 'Down.' } },
+            { status: 500 },
+          ),
+        { once: true },
+      ),
+    );
+    await renderDetail('sub-netflix');
+    await showBills();
+
+    expect(await screen.findByTestId('billing-error')).toHaveTextContent(
+      /Something went wrong/,
+    );
+    expect(row('row-price')).toBe('Current Price, $15.49');
+
+    await fireEvent.press(screen.getByTestId('billing-error-retry'));
+    expect(await screen.findByTestId('billing-list')).toBeOnTheScreen();
+    expect(screen.queryByTestId('billing-error')).toBeNull();
+  });
+
+  it('a retry in flight shows the skeleton, not the error it already showed', async () => {
+    // The second request is held open, so the moment after Try again is
+    // pressed can be inspected: the query clears its error when the fetch
+    // starts, so the section says it is working instead of leaving up a
+    // failure that is already answered and a button that looks dead.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let attempt = 0;
+    server.use(
+      http.get('*/analytics/upcoming', async () => {
+        attempt += 1;
+        if (attempt === 1) return HttpResponse.error();
+        await held;
+        return HttpResponse.json({
+          display_currency: 'USD',
+          start: '2025-10-25',
+          end: '2026-10-26',
+          total: null,
+          days: [],
+          tracking_since: null,
+          items: [],
+        });
+      }),
+    );
+    await renderDetail('sub-netflix');
+    await showBills();
+    await screen.findByTestId('billing-error');
+
+    await fireEvent.press(screen.getByTestId('billing-error-retry'));
+    expect(screen.queryByTestId('billing-error')).toBeNull();
+    expect(
+      screen.getByTestId('billing-loading', { includeHiddenElements: true }),
+    ).toBeTruthy();
+
+    // Released so nothing is left in flight. What arrives is not asserted
+    // here: a held response that follows a failed one never reaches the
+    // client under Jest (undici reuses the socket), and the retry's happy
+    // path is covered by the test above.
+    release();
+  });
+
+  it('offline says so instead of a generic error', async () => {
+    server.use(http.get('*/analytics/upcoming', () => HttpResponse.error()));
+    await renderDetail('sub-netflix');
+    await showBills();
+
+    expect(await screen.findByTestId('billing-error')).toHaveTextContent(
+      /You are offline/,
+    );
   });
 });

@@ -75,13 +75,15 @@ export const queryKeys = {
   },
 
   /**
-   * Epic G seam (US-16). Nothing fetches this yet.
+   * Epic G seam (US-16). Nothing fetches this yet, and billing history does
+   * not: US-15 reads the shared `/analytics/upcoming` window instead, so its
+   * key lives under `analytics` (`pastYearKey` in
+   * features/subscriptions/pastBills.ts) where a subscription write already
+   * invalidates it.
    *
-   * It is declared now so that when billing history is built, the key is already
-   * nested under its subscription — which means
-   * `invalidateQueries({ queryKey: queryKeys.subscriptions.detail(id) })` will
-   * not accidentally miss it, and the shape of the cache does not have to change
-   * later.
+   * This stays reserved for the per-subscription charges endpoint US-16 adds.
+   * Whatever reads that must either replace `pastYearKey` or invalidate both,
+   * so the same rows are not cached twice behind different events.
    */
   billingEvents: {
     all: ['billingEvents'] as const,
