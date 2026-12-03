@@ -51,6 +51,7 @@ import {
   restoreOwner,
   useOutboxEntries,
   type FlushOutcome,
+  type FlushResult,
   type QueuedAdd,
 } from './outbox';
 
@@ -219,23 +220,30 @@ export function SubscriptionOutbox() {
     clearTimeout(retryTimer.current);
     // Joins the pass already running, if there is one.
     const pass = flushOutbox(confirmed);
-    void pass.then((result) => {
-      if (!mounted.current || reported.current === pass) return;
-      reported.current = pass;
-      sending.current = false;
-      tellOutcomes(result.outcomes, outboxEntries());
-      clearTimeout(retryTimer.current);
-      if (result.retryLater) {
-        const delay =
-          RETRY_DELAYS_MS[Math.min(failures.current, RETRY_DELAYS_MS.length - 1)];
-        failures.current += 1;
-        retryTimer.current = setTimeout(() => setNudge((n) => n + 1), delay);
-      } else {
-        failures.current = 0;
-        // Queued during the pass: send it now rather than wait for a nudge.
-        if (result.more) setNudge((n) => n + 1);
-      }
-    });
+    // A pass that throws (it shouldn't) mustn't stall the queue: retry later.
+    const failed: FlushResult = { outcomes: [], retryLater: true, more: false };
+    void pass
+      .then(
+        (result) => result,
+        () => failed,
+      )
+      .then((result) => {
+        if (!mounted.current || reported.current === pass) return;
+        reported.current = pass;
+        sending.current = false;
+        tellOutcomes(result.outcomes, outboxEntries());
+        clearTimeout(retryTimer.current);
+        if (result.retryLater) {
+          const delay =
+            RETRY_DELAYS_MS[Math.min(failures.current, RETRY_DELAYS_MS.length - 1)];
+          failures.current += 1;
+          retryTimer.current = setTimeout(() => setNudge((n) => n + 1), delay);
+        } else {
+          failures.current = 0;
+          // Queued during the pass: send it now rather than wait for a nudge.
+          if (result.more) setNudge((n) => n + 1);
+        }
+      });
   }, [confirmed, online, waiting, nudge, tellOutcomes]);
 
   return null;

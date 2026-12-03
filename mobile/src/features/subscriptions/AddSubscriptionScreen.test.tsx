@@ -7,6 +7,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { http, HttpResponse } from 'msw';
 import { onlineManager } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
+import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Button, PixelRatio, Text } from 'react-native';
 
 import { SessionProvider } from '@/session/SessionContext';
@@ -1112,6 +1113,10 @@ describe('saving offline (07 §8, §9)', () => {
     await fireEvent.press(screen.getByTestId('add-save'));
     await screen.findByTestId('add-success');
     expect(outboxEntries()[0]!.mayHaveLandedAt).toBeUndefined();
+    // Back online inside act: the screen is still mounted and listening.
+    await act(async () => {
+      onlineManager.setOnline(true);
+    });
   });
 
   it('a timed-out try, then offline: the clock starts at the timed-out try', async () => {
@@ -1270,14 +1275,84 @@ describe('saving offline (07 §8, §9)', () => {
       expect(outboxEntries()[0]!.rejected).toBeUndefined();
     });
 
-    it('closed without saving: the user let it go, so it is dropped', async () => {
+    it('closed with Discard: the user let it go, so it is dropped', async () => {
       await fixWaiting(HEADSPACE, { message: 'Check the price.' });
       await renderAdd();
       expect(outboxEntries()).toHaveLength(1);
-      await act(async () => {
-        screen.unmount();
-      });
+
+      await fireEvent.press(screen.getByLabelText('Close'));
+      expect(screen.getByText('Discard changes?')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText('Discard'));
+      expect(await screen.findByText('Open add')).toBeOnTheScreen();
+
       await waitFor(() => expect(outboxEntries()).toEqual([]));
+    });
+
+    it('"Keep Editing" keeps it', async () => {
+      await fixWaiting(HEADSPACE, { message: 'Check the price.' });
+      await renderAdd();
+      await fireEvent.press(screen.getByLabelText('Close'));
+      await fireEvent.press(screen.getByText('Keep Editing'));
+      expect(screen.getByTestId('form-name').props.value).toBe('Headspace');
+      expect(outboxEntries()).toHaveLength(1);
+    });
+
+    it('signed out while fixing: the queued copy is kept, as when the app is killed', async () => {
+      await fixWaiting(HEADSPACE, { message: 'Check the price.' });
+      await tokenStore.setRefreshToken(`mock-refresh-${MOCK_EMAILS.full}`);
+      // Like RootNavigator: signing out swaps the "App" route for "Auth".
+      let signOut: () => void = () => {};
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const Root = createNativeStackNavigator<any>();
+      function AppSection() {
+        return (
+          <Stack.Navigator screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="Home" component={Home} />
+            <Stack.Screen name="AddSubscription" component={AddSubscriptionScreen} />
+          </Stack.Navigator>
+        );
+      }
+      function Switch() {
+        const [signedIn, setSignedIn] = useState(true);
+        useEffect(() => {
+          signOut = () => setSignedIn(false);
+        }, []);
+        return (
+          <Root.Navigator screenOptions={{ headerShown: false }}>
+            {signedIn ? (
+              <Root.Screen name="App" component={AppSection} />
+            ) : (
+              <Root.Screen name="Auth" component={Stub} />
+            )}
+          </Root.Navigator>
+        );
+      }
+      const queryClient = createTestQueryClient();
+      await renderWithProviders(
+        <SessionProvider>
+          <NavigationContainer>
+            <Switch />
+          </NavigationContainer>
+        </SessionProvider>,
+        { queryClient, reduceMotion: true },
+      );
+      await fireEvent.press(await screen.findByText('Open add'));
+      expect(await screen.findByTestId('form-name')).toHaveProp('value', 'Headspace');
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+      await act(async () => {
+        signOut();
+      });
+      expect(await screen.findByTestId('stub')).toHaveTextContent('Auth', {
+        exact: false,
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(outboxEntries()).toHaveLength(1);
+      expect(
+        await SecureStore.getItemAsync('subtrak.outbox.usr_alex.k-old'),
+      ).not.toBeNull();
     });
 
     it('pressed while showing a success: swaps it for the draft', async () => {

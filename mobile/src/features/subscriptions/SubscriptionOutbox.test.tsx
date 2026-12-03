@@ -20,6 +20,7 @@ import { subscriptionListFor } from '@/test/subscriptionFixtures';
 
 import { AddSubscriptionScreen } from './AddSubscriptionScreen';
 import type { SubscriptionInput } from './api';
+import * as outboxModule from './outbox';
 import {
   confirmOwner,
   dropEntry,
@@ -482,4 +483,18 @@ it('signing out forgets whose queue it is', async () => {
   await until(async () =>
     expect(await SecureStore.getItemAsync('subtrak.outbox.owner')).toBeNull(),
   );
+});
+
+it('a pass that throws is treated as "try again later", not a stalled queue', async () => {
+  await leftOnPhone(ALEX, [{ key: 'k1', input: input('Headspace') }]);
+  const flush = jest
+    .spyOn(outboxModule, 'flushOutbox')
+    .mockRejectedValueOnce(new Error('boom'));
+  const timers = jest.spyOn(global, 'setTimeout');
+  await renderApp();
+  await until(() =>
+    expect(timers.mock.calls.some(([, ms]) => ms === RETRY_DELAYS_MS[0])).toBe(true),
+  );
+  timers.mockRestore();
+  flush.mockRestore();
 });

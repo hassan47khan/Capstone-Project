@@ -20,7 +20,16 @@
  *   key, so a stale in-memory list (after a sign-out mid-send, say) can never
  *   overwrite another entry. If the list can't be read, nothing is written:
  *   the change fails safe instead. One unreadable entry is skipped, and left
- *   stored, rather than hiding the whole queue.
+ *   stored, rather than hiding the whole queue. A list that reads but is
+ *   corrupt is repaired: the raw text is kept aside, the keys that are still
+ *   readable are kept, and queueing works again.
+ *
+ * Whose account
+ *   An Add queued before GET /me has confirmed who is signed in (right after
+ *   a restart) is marked. It's only sent once that same user is confirmed in
+ *   the same run; a confirm for someone else moves it to them. A marked entry
+ *   found any other way (a move that failed halfway, say) is never sent in
+ *   the account it's stored under: it's turned down, and the user decides.
  *
  * Old keys (the server keeps a key for 24h)
  *   An entry remembers when a request with its key may first have reached the
@@ -69,6 +78,11 @@ export interface QueuedAdd {
    * server. Absent: none has. Sending is refused 23h after it.
    */
   mayHaveLandedAt?: number;
+  /**
+   * Queued before GET /me confirmed the signed-in user. Cleared once it is,
+   * and never sent while set (see "Whose account" above).
+   */
+  unconfirmed?: boolean;
   /** Set once the server has turned it down. A rejected entry is never resent. */
   rejected?: Rejection;
 }
@@ -94,12 +108,18 @@ export const KEY_SAFE_MS = 23 * 60 * 60 * 1000;
 export const UNSURE_MESSAGE = (name: string) =>
   `We couldn't confirm whether ${name} was added. Check your subscriptions, and save it again only if it's missing.`;
 
+/** For a marked entry whose account can't be confirmed (see "Whose account"). */
+export const UNCONFIRMED_MESSAGE = (name: string) =>
+  `We couldn't confirm which account ${name} was added in. Check your subscriptions, and save it again only if it's missing.`;
+
 // Storage keys. SecureStore allows letters, digits, ".", "-" and "_".
 const OWNER_KEY = 'subtrak.outbox.owner';
 const safe = (part: string) => part.replace(/[^A-Za-z0-9_-]/g, '_');
 const listKey = (owner: string) => `subtrak.outbox.${safe(owner)}`;
 const entryKey = (owner: string, key: string) =>
   `subtrak.outbox.${safe(owner)}.${safe(key)}`;
+// Where a corrupt list's raw text is kept when it's repaired.
+const corruptKey = (owner: string) => `subtrak.outbox-corrupt.${safe(owner)}`;
 
 // --- In-memory state, mirrored to storage ------------------------------------
 
@@ -114,6 +134,8 @@ let entries: QueuedAdd[] = [];
 // The rejected entry the Fix button handed to Add, waiting to be picked up.
 let fixDraft: QueuedAdd | null = null;
 let flushing: Promise<FlushResult> | null = null;
+// Whose queue the running pass is sending.
+let flushingFor: string | null = null;
 
 const listeners = new Set<() => void>();
 const fixListeners = new Set<() => void>();
@@ -134,20 +156,50 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** The stored key list. Throws if it can't be read, so nothing is written from it. */
+/** A list that was read but isn't a list of keys; `keys` are the ones still usable. */
+class CorruptList extends Error {
+  constructor(
+    readonly raw: string,
+    readonly keys: string[],
+  ) {
+    super('Corrupt outbox list');
+  }
+}
+
+/**
+ * The stored key list. A storage error throws as it is, so nothing is written
+ * from it. A list that reads but is corrupt throws CorruptList, with the keys
+ * that can still be used.
+ */
 async function readKeys(forOwner: string): Promise<string[]> {
   const raw = await SecureStore.getItemAsync(listKey(forOwner));
   if (raw === null) return [];
-  const keys: unknown = JSON.parse(raw);
-  if (!Array.isArray(keys) || !keys.every((k) => typeof k === 'string')) {
-    throw new Error('Unreadable outbox list');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new CorruptList(raw, []);
   }
+  if (!Array.isArray(parsed)) throw new CorruptList(raw, []);
+  const keys = parsed.filter((k): k is string => typeof k === 'string');
+  if (keys.length !== parsed.length) throw new CorruptList(raw, keys);
   return keys;
 }
 
-/** Re-reads the stored list and applies one edit. Throws, writing nothing, if unreadable. */
+/**
+ * Re-reads the stored list and applies one edit. A storage error throws and
+ * writes nothing. A corrupt list is repaired: its raw text is kept aside,
+ * and the edit is applied to the keys that are still usable.
+ */
 async function editKeys(forOwner: string, edit: (keys: string[]) => string[]) {
-  const keys = await readKeys(forOwner);
+  let keys: string[];
+  try {
+    keys = await readKeys(forOwner);
+  } catch (error) {
+    if (!(error instanceof CorruptList)) throw error;
+    await SecureStore.setItemAsync(corruptKey(forOwner), error.raw);
+    keys = error.keys;
+  }
   await SecureStore.setItemAsync(listKey(forOwner), JSON.stringify(edit(keys)));
 }
 
@@ -160,8 +212,10 @@ async function readEntries(forOwner: string): Promise<QueuedAdd[]> {
   let keys: string[];
   try {
     keys = await readKeys(forOwner);
-  } catch {
-    return []; // nothing to send this run; the stored list is left as it is
+  } catch (error) {
+    // Corrupt: read what's still usable (editKeys repairs it on the next write).
+    // A storage error: nothing to send this run, and the list is left as it is.
+    keys = error instanceof CorruptList ? error.keys : [];
   }
   const loaded: QueuedAdd[] = [];
   for (const key of keys) {
@@ -204,15 +258,38 @@ export function restoreOwner(): Promise<void> {
   });
 }
 
+/** The entry without its "unconfirmed" mark. */
+function settled(entry: QueuedAdd): QueuedAdd {
+  const { unconfirmed: _mark, ...rest } = entry;
+  void _mark;
+  return rest;
+}
+
 /** The signed-in user, as GET /me just said. Loads that user's queue. */
 export function confirmOwner(id: string): Promise<void> {
   return serial(async () => {
-    if (owner !== id) {
-      // Someone else signed in after the restored owner. Adds made in the
-      // meantime are theirs: move them across, never send them as the old one.
-      const carried = ownerConfirmed
-        ? []
-        : entries.filter((e) => unconfirmedKeys.includes(e.key));
+    // Adds queued this run before this confirmation.
+    const fresh = ownerConfirmed ? [] : unconfirmedKeys;
+    if (owner === id) {
+      // The phone's last user is who's signed in: this run's marked Adds are
+      // theirs. (Best effort: if the write fails, the mark stays stored and
+      // the user is asked next time, which is safe.)
+      const mine = entries.filter((e) => e.unconfirmed && fresh.includes(e.key));
+      if (mine.length > 0) {
+        entries = entries.map((e) => (fresh.includes(e.key) ? settled(e) : e));
+        for (const entry of mine) {
+          try {
+            await writeEntry(id, settled(entry));
+          } catch {
+            // see above
+          }
+        }
+        emit();
+      }
+    } else {
+      // Someone else signed in after the restored owner. This run's marked
+      // Adds are theirs: move them across, never send them as the old one.
+      const carried = entries.filter((e) => fresh.includes(e.key)).map(settled);
       const previous = owner;
       owner = id;
       entries = await readEntries(id);
@@ -230,8 +307,9 @@ export function confirmOwner(id: string): Promise<void> {
             await SecureStore.deleteItemAsync(entryKey(previous, key));
           }
         } catch {
-          // Kept in memory for this run under the right user; sending it keeps
-          // its key, so a copy left under the old user can't duplicate.
+          // Sent from memory this run, under the right user. A copy left
+          // under the previous user is still marked, so it is never sent in
+          // their account: they're asked instead (flushOutbox).
         }
       }
       emit();
@@ -293,6 +371,7 @@ export function enqueueAdd(
       key,
       input,
       ...(landed.length > 0 ? { mayHaveLandedAt: Math.min(...landed) } : {}),
+      ...(ownerConfirmed ? {} : { unconfirmed: true }),
     };
     try {
       // Entry first, then the list, so the list never names a missing entry
@@ -300,6 +379,14 @@ export function enqueueAdd(
       await writeEntry(forOwner, entry);
       await editKeys(forOwner, (keys) => (keys.includes(key) ? keys : [...keys, key]));
     } catch {
+      // Don't leave a new item behind that no list names.
+      if (!before) {
+        try {
+          await SecureStore.deleteItemAsync(entryKey(forOwner, key));
+        } catch {
+          // nothing more to do
+        }
+      }
       return false;
     }
     if (owner !== forOwner) return false;
@@ -325,6 +412,7 @@ function removeEntry(forOwner: string, key: string): Promise<void> {
     }
     if (owner === forOwner) {
       entries = entries.filter((e) => e.key !== key);
+      unconfirmedKeys = unconfirmedKeys.filter((k) => k !== key);
       emit();
     }
   });
@@ -367,23 +455,37 @@ function isTransient(error: unknown): boolean {
  * a time: a call while one is running gets that pass's result.
  */
 export function flushOutbox(confirmedOwner: string): Promise<FlushResult> {
-  if (flushing) return flushing;
+  if (flushing) {
+    if (flushingFor === confirmedOwner) return flushing;
+    // Another user's pass (they signed out mid-send) is finishing: never
+    // report it here. Wait for it, then send this user's own queue.
+    const next = () => flushOutbox(confirmedOwner);
+    return flushing.then(next, next);
+  }
+  flushingFor = confirmedOwner;
   flushing = (async () => {
     const outcomes: FlushOutcome[] = [];
     try {
       // Waits for any pending storage write (an enqueue, a confirm) first.
       await serial(async () => undefined);
-      const batch = [...entries];
-      for (const entry of batch) {
+      const batch = entries.map((e) => e.key);
+      for (const key of batch) {
         // Signed out or switched user mid-pass: stop at once.
         if (owner !== confirmedOwner) return { outcomes, retryLater: false, more: false };
-        if (entry.rejected) continue;
+        // As it is now, not as the pass started: it may have been replaced.
+        const entry = entries.find((e) => e.key === key);
+        if (!entry || entry.rejected) continue;
         let sending = entry;
         const reject = async (rejection: Rejection) => {
           const rejected: QueuedAdd = { ...sending, rejected: rejection };
           await updateEntry(confirmedOwner, rejected);
           outcomes.push({ kind: 'rejected', entry: rejected });
         };
+        // Marked, and not confirmed as this user's: never send it here.
+        if (entry.unconfirmed) {
+          await reject({ message: UNCONFIRMED_MESSAGE(entry.input.name) });
+          continue;
+        }
         // The server may have forgotten this key: resending could duplicate.
         if (
           entry.mayHaveLandedAt !== undefined &&
@@ -417,12 +519,13 @@ export function flushOutbox(confirmedOwner: string): Promise<FlushResult> {
         }
       }
       // Anything queued while this pass ran wasn't in its batch.
-      const sent = new Set(batch.map((e) => e.key));
+      const sent = new Set(batch);
       const more =
         owner === confirmedOwner && entries.some((e) => !e.rejected && !sent.has(e.key));
       return { outcomes, retryLater: false, more };
     } finally {
       flushing = null;
+      flushingFor = null;
     }
   })();
   return flushing;
@@ -482,6 +585,7 @@ export function resetOutboxForTests() {
   entries = [];
   fixDraft = null;
   flushing = null;
+  flushingFor = null;
   chain = Promise.resolve();
   emit();
 }

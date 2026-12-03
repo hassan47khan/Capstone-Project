@@ -54,9 +54,9 @@
  *
  * Not built yet: the service picker (no catalog endpoint).
  */
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
@@ -67,6 +67,7 @@ import { Button, Header, Screen } from '@/components';
 import { useAskForPush } from '@/features/notifications/PushProvider';
 import type { AppStackParamList } from '@/navigation/types';
 import { useDiscardGuard } from '@/navigation/useDiscardGuard';
+import { useIsOnline } from '@/offline/connectivity';
 import { makeStyles, radius, spacing } from '@/theme';
 
 import { AddSuccess } from './AddSuccess';
@@ -144,6 +145,9 @@ interface Attempt {
 export function AddSubscriptionScreen() {
   const styles = useStyles();
   const navigation = useNavigation<Navigation>();
+  const route = useRoute();
+  // The app's own online signal (src/offline/connectivity), for the 24h rule.
+  const online = useIsOnline();
   const queryClient = useQueryClient();
   const askForPush = useAskForPush();
 
@@ -211,10 +215,12 @@ export function AddSubscriptionScreen() {
       input,
       key,
       mayHaveLandedAt,
+      phoneOnline,
     }: {
       input: SubscriptionInput;
       key: string;
       mayHaveLandedAt?: number;
+      phoneOnline: boolean;
     }): Promise<SaveResult> => {
       try {
         return { kind: 'saved', saved: await createSubscription(input, key) };
@@ -223,8 +229,7 @@ export function AddSubscriptionScreen() {
         const offline =
           error instanceof ApiError && error.isOffline && error.code !== 'timeout';
         // With the phone online, this request itself may have landed.
-        const landed =
-          mayHaveLandedAt ?? (onlineManager.isOnline() ? Date.now() : undefined);
+        const landed = mayHaveLandedAt ?? (phoneOnline ? Date.now() : undefined);
         if (offline && (await enqueueAdd(input, key, landed))) {
           return { kind: 'queued', input };
         }
@@ -325,13 +330,24 @@ export function AddSubscriptionScreen() {
       }),
     [create.isPending, formDirty, showingSuccess],
   );
-  // Closed without saving: the user let the Fix draft go.
+  // Closed without saving: the user let the Fix draft go. Only when this
+  // screen really left the stack (Discard, or closing a form with nothing in
+  // it), never when it unmounts with the rest of the app (sign-out, an expired
+  // session): then the queued copy stays, as it does when the app is killed.
   useEffect(() => {
     const held = fixKey;
     return () => {
-      if (held.current) void dropEntry(held.current);
+      if (!held.current) return;
+      let removed = false;
+      try {
+        const state = navigation.getState();
+        removed = !!state && !state.routes.some((r) => r.key === route.key);
+      } catch {
+        removed = false; // can't tell: keep it
+      }
+      if (removed) void dropEntry(held.current);
     };
-  }, []);
+  }, [navigation, route.key]);
 
   // "Discard changes?" for a typed-in form, but not mid-save (closing is blocked then).
   const { sheet } = useDiscardGuard(formDirty && !create.isPending);
@@ -376,7 +392,12 @@ export function AddSubscriptionScreen() {
     setFormError(undefined);
     setServerErrors({});
     saving.current = true;
-    create.mutate({ input, key, mayHaveLandedAt: lastAttempt.current.mayHaveLandedAt });
+    create.mutate({
+      input,
+      key,
+      mayHaveLandedAt: lastAttempt.current.mayHaveLandedAt,
+      phoneOnline: online,
+    });
   };
 
   // Saved: show "Subscription added" (07 §3), or "Saved — will sync" (07 §9),

@@ -25,6 +25,7 @@ import {
   resetOutboxForTests,
   restoreOwner,
   takeFix,
+  UNCONFIRMED_MESSAGE,
   UNSURE_MESSAGE,
 } from './outbox';
 
@@ -385,6 +386,7 @@ describe('storage is the truth (review #213)', () => {
     restartApp();
     await restoreOwner();
     expect(names()).toEqual(['Hulu']);
+    await confirmOwner('usr_alex'); // GET /me answers, as before any send
 
     // Later changes keep the unreadable one in the stored list.
     await enqueueAdd(input('Calm'), 'k3');
@@ -393,30 +395,26 @@ describe('storage is the truth (review #213)', () => {
     expect(await storedList()).toEqual(['k1']);
   });
 
-  it('an unreadable list is never overwritten: queueing fails safe instead', async () => {
-    await confirmOwner('usr_alex');
-    await enqueueAdd(input('Netflix'), 'k1');
-    await SecureStore.setItemAsync('subtrak.outbox.usr_alex', '{broken');
-    restartApp();
-    await restoreOwner();
-    expect(names()).toEqual([]);
-
-    expect(await enqueueAdd(input('Hulu'), 'k2')).toBe(false);
-    expect(await SecureStore.getItemAsync('subtrak.outbox.usr_alex')).toBe('{broken');
-  });
-
   it.each([
-    ['an object', '{"k1":true}'],
-    ['not all keys', '["k1",2]'],
-  ])('a list that parses but is %s is never overwritten either', async (_, stored) => {
-    await confirmOwner('usr_alex');
-    await enqueueAdd(input('Netflix'), 'k1');
-    await SecureStore.setItemAsync('subtrak.outbox.usr_alex', stored);
-    restartApp();
-    await restoreOwner();
-    expect(await enqueueAdd(input('Hulu'), 'k2')).toBe(false);
-    expect(await SecureStore.getItemAsync('subtrak.outbox.usr_alex')).toBe(stored);
-  });
+    ['not JSON', '{broken', []],
+    ['an object', '{"k1":true}', []],
+    ['not all keys', '["k1",2]', ['k1']],
+  ] as [string, string, string[]][])(
+    'a list that is %s is repaired: raw text kept aside, usable keys kept, queueing works',
+    async (_, stored, usable) => {
+      await confirmOwner('usr_alex');
+      await SecureStore.setItemAsync('subtrak.outbox.usr_alex', stored);
+      restartApp();
+      await restoreOwner();
+      await confirmOwner('usr_alex');
+
+      expect(await enqueueAdd(input('Hulu'), 'k2')).toBe(true);
+      expect(await storedList()).toEqual([...usable, 'k2']);
+      expect(await SecureStore.getItemAsync('subtrak.outbox-corrupt.usr_alex')).toBe(
+        stored,
+      );
+    },
+  );
 
   it("a storage error while reading the list doesn't empty it either", async () => {
     await confirmOwner('usr_alex');
@@ -500,5 +498,124 @@ describe('queued during a pass (review #213)', () => {
     expect(result.more).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
     expect(names()).toEqual(['Hulu']);
+  });
+});
+
+describe('whose account, for Adds queued before GET /me (review #213, round 2)', () => {
+  const stored = async (owner: string, key: string) =>
+    JSON.parse(
+      (await SecureStore.getItemAsync(`subtrak.outbox.${owner}.${key}`)) ?? 'null',
+    );
+
+  it('marked while unconfirmed, cleared when the same user is confirmed, then sent', async () => {
+    await confirmOwner('usr_alex');
+    restartApp();
+    await restoreOwner();
+    await enqueueAdd(input('Netflix'), 'k1');
+    expect(outboxEntries()[0]!.unconfirmed).toBe(true);
+
+    await confirmOwner('usr_alex');
+    expect(outboxEntries()[0]!.unconfirmed).toBeUndefined();
+    expect((await stored('usr_alex', 'k1')).unconfirmed).toBeUndefined();
+    send.mockImplementation(async (body) => saved(body.name));
+    expect((await flushOutbox('usr_alex')).outcomes.map((o) => o.kind)).toEqual([
+      'synced',
+    ]);
+  });
+
+  it('a mark left from an earlier run is never sent: the user is asked', async () => {
+    await confirmOwner('usr_alex');
+    restartApp();
+    await restoreOwner();
+    await enqueueAdd(input('Netflix'), 'k1'); // then the app is killed before /me
+    restartApp();
+    await restoreOwner();
+    await confirmOwner('usr_alex');
+
+    await flushOutbox('usr_alex');
+    expect(send).not.toHaveBeenCalled();
+    expect(outboxEntries()[0]!.rejected).toEqual({
+      message: UNCONFIRMED_MESSAGE('Netflix'),
+    });
+  });
+
+  it("a move that fails halfway is sent for the new user, and never in the old one's account", async () => {
+    await confirmOwner('usr_alex');
+    restartApp();
+    await restoreOwner(); // the phone says Alex
+    await enqueueAdd(input('Spotify'), 'k2'); // typed by Sam before /me
+    const real = (SecureStore.setItemAsync as jest.Mock).getMockImplementation()!;
+    (SecureStore.setItemAsync as jest.Mock).mockImplementation(
+      async (key: string, value: string) => {
+        if (key === 'subtrak.outbox.usr_sam') throw new Error('keychain busy');
+        return real(key, value);
+      },
+    );
+    await confirmOwner('usr_sam'); // the move fails at Sam's list
+    (SecureStore.setItemAsync as jest.Mock).mockImplementation(real);
+
+    // Sam's run still sends it, from memory, as Sam's.
+    send.mockImplementation(async (body) => saved(body.name));
+    expect((await flushOutbox('usr_sam')).outcomes.map((o) => o.kind)).toEqual([
+      'synced',
+    ]);
+
+    // Alex later: the copy still stored under Alex is turned down, not sent.
+    await releaseOwner();
+    await confirmOwner('usr_alex');
+    send.mockClear();
+    await flushOutbox('usr_alex');
+    expect(send).not.toHaveBeenCalled();
+    expect(outboxEntries()[0]!.rejected?.message).toBe(UNCONFIRMED_MESSAGE('Spotify'));
+  });
+});
+
+describe('passes and their owners (review #213, round 2)', () => {
+  it('a pass for one user is never reported to the next: they get their own', async () => {
+    await confirmOwner('usr_alex');
+    await enqueueAdd(input('Netflix'), 'k1');
+    let samPass: ReturnType<typeof flushOutbox> | undefined;
+    send.mockImplementationOnce(async (body) => {
+      // Alex signs out mid-send and Sam signs in, with something queued.
+      await releaseOwner();
+      await confirmOwner('usr_sam');
+      await enqueueAdd(input('Calm'), 'k2');
+      samPass = flushOutbox('usr_sam');
+      return saved(body.name);
+    });
+    send.mockImplementationOnce(async (body) => saved(body.name));
+    const alexPass = flushOutbox('usr_alex');
+    await alexPass;
+    const samResult = await samPass!;
+
+    expect(samPass).not.toBe(alexPass);
+    expect(samResult.outcomes.map((o) => o.entry.input.name)).toEqual(['Calm']);
+  });
+
+  it('an entry replaced mid-pass is sent as it is now, not as the pass found it', async () => {
+    await confirmOwner('usr_alex');
+    await enqueueAdd(input('Netflix'), 'k1');
+    await enqueueAdd(input('Hulu'), 'k2');
+    send.mockImplementationOnce(async (body) => {
+      await enqueueAdd({ ...input('Hulu'), notes: 'Family plan' }, 'k2');
+      return saved(body.name);
+    });
+    send.mockImplementationOnce(async (body) => saved(body.name));
+    await flushOutbox('usr_alex');
+    expect(send.mock.calls[1]![0].notes).toBe('Family plan');
+  });
+
+  it('a failed queue write leaves no stray item behind', async () => {
+    await confirmOwner('usr_alex');
+    const real = (SecureStore.setItemAsync as jest.Mock).getMockImplementation()!;
+    (SecureStore.setItemAsync as jest.Mock).mockImplementation(
+      async (key: string, value: string) => {
+        if (key === 'subtrak.outbox.usr_alex') throw new Error('full');
+        return real(key, value);
+      },
+    );
+    expect(await enqueueAdd(input('Netflix'), 'k1')).toBe(false);
+    (SecureStore.setItemAsync as jest.Mock).mockImplementation(real);
+    expect(await SecureStore.getItemAsync('subtrak.outbox.usr_alex.k1')).toBeNull();
   });
 });
