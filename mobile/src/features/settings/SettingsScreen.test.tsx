@@ -207,7 +207,7 @@ describe('the Connected email row (11 §2.8)', () => {
     await renderSettings();
 
     await waitFor(() =>
-      expect(label('settings-connect-email')).toBe('Connected email, alex@subtrak.test'),
+      expect(label('settings-connect-email')).toBe('Connected Email, alex@subtrak.test'),
     );
   });
 
@@ -224,7 +224,7 @@ describe('the Connected email row (11 §2.8)', () => {
 
     await waitFor(() =>
       expect(label('settings-connect-email')).toBe(
-        `Connected email, ${SETTINGS_COPY.reconnect}`,
+        `Connected Email, ${SETTINGS_COPY.reconnect}`,
       ),
     );
   });
@@ -240,7 +240,7 @@ describe('the Connected email row (11 §2.8)', () => {
 
     await waitFor(() =>
       expect(label('settings-connect-email')).toBe(
-        `Connected email, ${SETTINGS_COPY.notConnected}`,
+        `Connected Email, ${SETTINGS_COPY.notConnected}`,
       ),
     );
   });

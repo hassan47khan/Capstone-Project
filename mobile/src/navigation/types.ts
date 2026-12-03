@@ -26,7 +26,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 /** Screens shown when nobody is signed in (handoff 05). */
 export type AuthStackParamList = {
   Login: undefined;
-  /** `email` prefills the form, from Verify Email Sent's "Wrong email?". */
+  /** `email` prefills the form, from Verify Email Sent's "Wrong Email?". */
   Register: { email?: string } | undefined;
   /** Carries the address when known, so the screen can say which inbox to check. */
   VerifyEmailSent: { email?: string } | undefined;
@@ -36,7 +36,7 @@ export type AuthStackParamList = {
    * optional and the screen treats a missing token as an invalid link.
    */
   EmailConfirmed: { token?: string } | undefined;
-  /** `email` prefills the form, from Reset Link Sent's "Wrong email?". */
+  /** `email` prefills the form, from Reset Link Sent's "Wrong Email?". */
   ForgotPassword: { email?: string } | undefined;
   /** `cooldown`: seconds before Resend, from the request that led here. */
   ResetLinkSent: { email: string; cooldown?: number };
@@ -88,7 +88,8 @@ export type AppStackParamList = {
    * One category's spend and subscriptions, from a bar on Home. `slug` is the
    * category slug, or "uncategorized"; `name` is shown while data loads.
    */
-  CategoryDetail: { slug: string; name: string };
+  /** `from` names the tab it was opened from, for the back button (default Home). */
+  CategoryDetail: { slug: string; name: string; from?: 'Home' | 'Analytics' };
   EditSubscription: { id: string };
   EditHistory: { id: string };
   /** "Was the charge different?" for one unconfirmed charge (US-19). */

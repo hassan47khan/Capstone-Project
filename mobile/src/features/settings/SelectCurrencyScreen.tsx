@@ -53,7 +53,7 @@ import type { AppStackParamList } from '@/navigation/types';
 import { makeStyles, sizes, spacing, useTheme } from '@/theme';
 
 export const CURRENCY_COPY = {
-  title: 'Select currency',
+  title: 'Select Currency',
   loading: 'Loading currencies',
   searchPlaceholder: 'Search currency…',
   searchLabel: 'Search currency',

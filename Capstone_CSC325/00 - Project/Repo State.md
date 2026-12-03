@@ -1,7 +1,7 @@
 ---
 status: current
 owner: Hassan
-updated: 2026-11-20
+updated: 2026-12-03
 ---
 
 # Repo State
@@ -102,6 +102,18 @@ about $0.01; its report is `docs/ai/eval-suite-live.md`, added by this note's PR
 The prompt-injection risk is `docs/ai/prompt-injection.md`, with the fix in #205
 (Sprint 4). Also merged since `ecb04f8` and not written up here: #201, #202 and
 #208 (#200 and #209 are written up above).
+
+**Update 2026-12-03 (Chris, after merging #217), `main` at `1c6415e`.** This
+covers only #217 (closes #78, #80, #15), approved by Hassan with CI green on its
+head (`2a9ab5a`). `docs/security/threat-model.md` is the STRIDE threat model and
+dependency audit, with the accepted risks. Django admin's path is now
+`DJANGO_ADMIN_PATH` (default `admin/`); set it on Render. The mobile lockfile has
+`cross-spawn` 7.1.2 and `ws` 7.5.14 / 8.23.1; one high npm advisory (`zod` via
+`@expo/cli`) is accepted until the next Expo patch. The README's status, layout and
+API sections are current, the System Design Specification has a new §0 *As Built*,
+and `docs/project/` holds the submission checklist, the AI-use log and a
+retrospective draft. Also merged since `dcd2f0c` and not written up here: #212,
+#214 and #216.
 
 ## One line per area
 

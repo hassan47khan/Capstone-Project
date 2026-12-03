@@ -63,7 +63,7 @@ Render's own default is now 3.14, which nothing here has been tested on.
    an authorised redirect URI, and put the same URL in
    `GOOGLE_OAUTH_REDIRECT_URIS` on the API.
 5. **Create an admin:** from the API's *Shell* tab,
-   `python manage.py createsuperuser`.
+   `python manage.py createsuperuser`. Admin is then at `/<DJANGO_ADMIN_PATH>/`.
 6. **Run the live checks** below, once each.
 
 ## Environment variables
@@ -75,6 +75,7 @@ Everything the settings read. `—` means Render or the Blueprint supplies it.
 | `DJANGO_SECRET_KEY` | generated | generated | Signs JWTs. Each service gets its own; the worker signs nothing. |
 | `DJANGO_DEBUG` | `False` | `False` | Never `True` in production. |
 | `DJANGO_ALLOWED_HOSTS` | only for a custom domain | — | The `onrender.com` name is added automatically. |
+| `DJANGO_ADMIN_PATH` | recommended | — | Where Django admin lives, `admin/` when unset. Pick a path nobody would guess: the admin login has no lockout. |
 | `DJANGO_SECURE` | — | — | HTTPS redirect, secure cookies, HSTS. On automatically on Render. |
 | `DJANGO_LOG_LEVEL` | optional | optional | `INFO` by default. |
 | `MONGODB_URI` | **ask** | **ask** | Atlas, production database name. Same on both. |

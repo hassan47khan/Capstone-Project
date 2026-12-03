@@ -27,7 +27,7 @@ def _stored_answers() -> dict[str, dict]:
     answers = {}
     for case in evaluation.load()["emails"]:
         if case["model_output"] is not None:
-            answers[case["text"]] = case["model_output"]
+            answers[evaluation.source_of(case).text] = case["model_output"]
     pairs = json.loads(eval_suite.COUNTERFACTUALS.read_text(encoding="utf-8"))["pairs"]
     for pair in pairs:
         for name in pair["names"]:
@@ -161,11 +161,11 @@ def test_a_steady_model_passes_every_check_and_the_cost_is_counted():
 
     assert report.passed
     assert check(report, "consistency").value == 1.0
-    # 23 golden emails reach the model (2 are screened out first), 2 more
+    # 26 golden emails reach the model (2 are screened out first), 2 more
     # runs of 5 emails, and 5 pairs of 2.
-    assert claude.calls == report.meter.calls == 23 + 10 + 10
+    assert claude.calls == report.meter.calls == 26 + 10 + 10
     assert (
-        report.meter.spent == Decimal(43) * (1000 * Decimal("0.10") + 500 * Decimal("0.50")) / 10**6
+        report.meter.spent == Decimal(46) * (1000 * Decimal("0.10") + 500 * Decimal("0.50")) / 10**6
     )
     assert check(report, "model").passed is True
     assert report.meter.served == {"claude-haiku-5-5"}

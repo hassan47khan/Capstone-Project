@@ -2,7 +2,7 @@
 
 `python manage.py eval_suite` runs all of it. The checks:
 
-1. **Golden set accuracy.** The 25 hand-labelled emails in
+1. **Golden set accuracy.** The 28 hand-labelled emails in
    `fixtures/emails.json`. Of the values the review screen would show, how
    many are right, and is every non-subscription email rejected?
 2. **Hallucination.** How often the model gives a value the email does not

@@ -60,7 +60,7 @@ import {
 import { makeStyles, sizes, spacing, useTheme } from '@/theme';
 
 export const TIMEZONE_COPY = {
-  title: 'Select time zone',
+  title: 'Select Time Zone',
   loading: 'Loading time zones',
   searchPlaceholder: 'Search city or offset…',
   searchLabel: 'Search city or offset',

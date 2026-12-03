@@ -85,7 +85,7 @@ export function RootNavigator() {
 
   /**
    * Opens an Auth route parked just before sign-out (pendingAuthRoute), such
-   * as Register from "Wrong email?", once the remounted Auth stack is there.
+   * as Register from "Wrong Email?", once the remounted Auth stack is there.
    * Consumed in an effect, like the pending link above: an impure useState
    * initializer could run twice under StrictMode and drop it. Any route's
    * params go through, not only Register's.

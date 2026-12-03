@@ -1,6 +1,34 @@
 # SubTrak — System Design Specification
 
-2026-09-21 · @Someone
+2026-09-21 · @Someone · as-built notes added 2026-12-02
+
+## 0. As Built (December 2026)
+
+This specification was written in Sprint 0, before any code. The sections below still describe the
+design, and code comments cite them by number. Where the build went a different way, this table
+says what was built instead and where the detail lives. The handoff specs in `docs/handoff/` and the
+OpenAPI contract in `backend/schema.yml` are the precise record.
+
+| Area | Spec said | Built |
+| --- | --- | --- |
+| Extraction input (section 7) | The user pastes receipt text or a screenshot | Read-only Gmail (`gmail.readonly`): SubTrak searches for receipts and the user reviews each one. No pasted text or images. Outlook hidden for the MVP (`11 §2.1`) |
+| Extraction runtime (section 7) | Synchronous call inside the request, 8-second timeout | A Celery scan task fills a review queue; the user confirms one result at a time. Snippets live 24 hours, bodies are never stored (`11 §2.9`) |
+| LLM provider (section 15) | A vision-capable small model, to be chosen | Claude Haiku (`claude-haiku-5-5`) through Anthropic's API, versioned prompts in `backend/extraction/prompts/`, an eval suite that runs on every PR ([`docs/ai/`](../ai/)) |
+| Prompt injection (section 11) | No tools, schema output, human confirmation | All three, plus: the model reads only what the user can see, known services must come from their own domain, and hidden or AI-addressed text flags every field (#205) |
+| Push (section 8) | FCM / APNs | Expo Push Service with receipts, plus an in-app inbox that works with the worker down. Not yet tried on a real phone (#55) |
+| Email (section 2) | SMTP | Resend, with a console stand-in when no key is set |
+| Password hashing (section 11) | Argon2 | Django's default PBKDF2-SHA256 ([threat model](../security/threat-model.md), section 1) |
+| Django admin (section 11) | Non-default path | Configurable with `DJANGO_ADMIN_PATH`; `admin/` locally |
+| Dependency scanning (section 11) | Dependabot, `pip-audit`, `npm audit` in CI | `pip-audit` runs in CI's Audit job and gitleaks scans history on every run; `npm audit` is run by hand ([threat model](../security/threat-model.md), section 6) |
+| Discreet notifications (section 11) | A preference that hides the name on the lock screen | In the app's types, not built on the server |
+| Apps (section 2) | `sharing` and `analytics` apps | Shared plans live in `subscriptions/sharing.py` and analytics in `subscriptions`; a `family` app was added for handoff 10 |
+| Family (not in the spec) | — | Family plan with roles, per-member permissions and private subscriptions (handoff 10, option A) |
+| Contract reminders (US-18) | Contract terms and notice-deadline reminders | Not built. Price-increase alerts (US-19) are built, from confirmed charges |
+| Account deletion and export (section 15) | Recommended as a small epic | Not built |
+| Hosting (section 13) | Free or student tier | Render (API, worker with beat inside, Redis) and MongoDB Atlas; deploys from the pipeline's Deploy stage ([runbook](../ops/backend-deploy.md)) |
+
+The full security picture as built, with what was accepted, is in
+[`docs/security/threat-model.md`](../security/threat-model.md).
 
 ## 1. Purpose, Scope, and Constraints
 
@@ -531,7 +559,7 @@ SubTrak's privacy promise is that it holds only what users type or confirm, so t
 | NoSQL operator injection | Access data through the Django ORM only; serializers reject non-string values where strings are expected; no raw `$where` or user-built filters |
 | Prompt injection via pasted email | No model tools, schema-constrained output, human confirmation (section 7) |
 | Secrets in the repository | `.env` is already gitignored; enable GitHub secret scanning and push protection; CI secrets in GitHub Actions |
-| Insecure defaults | `settings.py` currently falls back to a hard-coded dev `SECRET_KEY` and `DEBUG=True`; production startup must fail if `DJANGO_SECRET_KEY` is unset or `DEBUG` is true |
+| Insecure defaults | Done: settings refuse to start without `DJANGO_SECRET_KEY`, and `DEBUG` is off unless explicitly turned on |
 | Transport and browser surface | HTTPS redirect and HSTS in production, strict `ALLOWED_HOSTS`, CORS not enabled (a mobile client does not need it) |
 | Vulnerable dependencies | Dependabot and `pip-audit` / `npm audit` in CI |
 | Data leaking into logs | Structured logs carry user id and request id only; request bodies for auth and extraction endpoints are never logged |

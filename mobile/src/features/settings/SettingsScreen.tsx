@@ -71,17 +71,17 @@ export const SETTINGS_COPY = {
   notificationRules: 'Notifications',
   profile: 'Profile',
   signOut: 'Sign Out',
-  sharedPlans: 'Shared plans',
+  sharedPlans: 'Shared Plans',
   family: 'Family',
-  connectedEmail: 'Connected email',
+  connectedEmail: 'Connected Email',
   // 11 §2.8: Google can withdraw the grant at any time, and the row has to
   // say so rather than look connected and fail on the next scan.
   reconnect: 'Reconnect',
-  notConnected: 'Not connected',
-  gallery: 'Component gallery',
-  signOutTitle: 'Sign out?',
+  notConnected: 'Not Connected',
+  gallery: 'Component Gallery',
+  signOutTitle: 'Sign Out?',
   signOutMessage: 'You can sign back in anytime.',
-  signOutConfirm: 'Sign out',
+  signOutConfirm: 'Sign Out',
 } as const;
 
 // "USD ($)", "EUR (€)", "JPY (¥)".
