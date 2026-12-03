@@ -61,7 +61,9 @@ them, so the Eval stage keeps them fixed.
    hidden elements first: `display:none`, `visibility:hidden`, the `hidden`
    attribute, zero opacity, zero or 1px fonts, zero-size boxes with overflow
    hidden, text the same colour as its background, and simple `<style>` class
-   rules that hide. The plain part is read only when there is no HTML.
+   rules that hide. The plain part is read only when there is no HTML, or
+   when the HTML shows no text at all (an image-only body). The user never
+   sees that plain text, so if it has an amount in it, every field is flagged.
 2. **Two versions that disagree are distrusted.** When the plain and HTML parts
    contradict each other about an amount, a date or a currency, or hidden HTML
    carries an amount the user cannot see, every field the review screen shows

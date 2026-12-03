@@ -434,6 +434,18 @@ def test_an_image_only_html_body_falls_back_to_the_plain_part():
     )
 
     assert email.text == "Receipt. Netflix Premium. $15.49 per month."
+    # Nobody saw that price: an image advert can carry a fake receipt this way.
+    assert email.suspicion == (gmail.UNSEEN_TEXT,)
+
+
+def test_an_image_only_body_with_no_figures_in_its_plain_part_is_not_distrusted():
+    email = gmail.parse_message(
+        multipart(
+            part("text/plain", "Thanks for being a member."),
+            part("text/html", '<img src="banner.png">'),
+        )
+    )
+
     assert email.suspicion == ()
 
 

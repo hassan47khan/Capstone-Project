@@ -403,6 +403,7 @@ def html_to_text(html: str) -> str:
 # field of an email that carries one.
 PARTS_DISAGREE = "parts_disagree"
 HIDDEN_FIGURES = "hidden_figures"
+UNSEEN_TEXT = "unseen_text"
 
 
 def _contradict(one: tuple[frozenset, ...], other: tuple[frozenset, ...]) -> bool:
@@ -451,8 +452,12 @@ def read_bodies(
     if not visible:
         # An image-only HTML body has no text to read and none to compare:
         # the plain part is the email, so read it rather than hand the model
-        # an empty one and screen the message out.
-        return plain_text, ()
+        # an empty one and screen the message out. But the user never sees the
+        # plain part, so a price in it can't be checked against what they saw:
+        # an image advert with a fake receipt in the plain part is issue #205
+        # again. Its figures are read, and flagged.
+        has_figures = bool(pipeline.amounts(pipeline.normalise(plain_text)))
+        return plain_text, (UNSEEN_TEXT,) if has_figures else ()
     reasons = []
     day = received_on or date.today()
     if plain_text and _contradict(
