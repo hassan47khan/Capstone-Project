@@ -36,6 +36,7 @@ import { AddSubscriptionScreen } from '@/features/subscriptions/AddSubscriptionS
 import { EditHistoryScreen } from '@/features/subscriptions/EditHistoryScreen';
 import { EditSubscriptionScreen } from '@/features/subscriptions/EditSubscriptionScreen';
 import { SubscriptionDetailScreen } from '@/features/subscriptions/SubscriptionDetailScreen';
+import { SubscriptionOutbox } from '@/features/subscriptions/SubscriptionOutbox';
 import { useMotion } from '@/theme';
 
 import { TabNavigator } from './TabNavigator';
@@ -50,6 +51,8 @@ export function AppNavigator() {
     // PushProvider lives as long as the session: it refreshes this phone's
     // registration, and owns the one place the app may ask for permission.
     <PushProvider>
+      {/* Sends Adds saved offline once back online (07 §8). Draws nothing. */}
+      <SubscriptionOutbox />
       <Stack.Navigator initialRouteName="MainTabs" screenOptions={{ headerShown: false }}>
         <Stack.Screen name="MainTabs" component={TabNavigator} />
         {/* Pushed from a bar on Home, with a back button; its rows open Detail. */}

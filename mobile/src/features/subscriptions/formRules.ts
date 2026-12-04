@@ -273,6 +273,26 @@ export function formFromDetail(detail: SubscriptionDetail): FormValues {
   };
 }
 
+// Back into the form from what Add would have sent: a queued Add the server
+// turned down, reopened by Fix (outbox.ts). The reverse of toSubscriptionInput.
+export function formFromInput(input: SubscriptionInput): FormValues {
+  return {
+    name: input.name,
+    price: input.billing_price,
+    currency: input.billing_currency,
+    category: CATEGORY_SLUGS.find((c) => c === input.category) ?? null,
+    cycle: input.billing_cycle,
+    customCount: input.custom_cycle_count ?? EMPTY_FORM.customCount,
+    customUnit: input.custom_cycle_unit ?? EMPTY_FORM.customUnit,
+    startDate: input.start_date || null,
+    notes: input.notes,
+    paymentLabel: input.payment_label,
+    isTrial: input.is_trial === true,
+    trialEndsOn: input.trial_ends_on ?? null,
+    isPrivate: input.is_private,
+  };
+}
+
 // Errors to show: the server's first, then ours for fields the user has left
 // (or all of them once a save has failed).
 export function visibleErrors(
