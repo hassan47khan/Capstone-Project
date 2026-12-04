@@ -67,6 +67,9 @@ export const DETAIL_COPY = {
   priceHistory: 'Price history (last 12 months)',
   edit: 'Edit Subscription',
   markCancelled: 'Mark as Cancelled',
+  // 11 §2.6's second way into Shared plans. Hidden once cancelled: there is
+  // no recurring bill left to split.
+  split: 'Split This Plan',
   offline: 'Connect to the internet to make changes.',
   more: 'More Options',
   stalePrefix: 'Showing saved details from',
@@ -239,6 +242,27 @@ export function SubscriptionDetailScreen() {
             accessibilityHint={offline ? DETAIL_COPY.offline : undefined}
             fullWidth
             testID="detail-cancel"
+          />
+        ) : null}
+        {sub.status !== 'cancelled' ? (
+          <Button
+            label={DETAIL_COPY.split}
+            variant="secondary"
+            // Shared plans lives in the Settings tab (11 §2.6), so this leaves
+            // the modal and lands there with the sheet already filled in.
+            onPress={() =>
+              navigation.navigate('MainTabs', {
+                screen: 'Settings',
+                params: {
+                  screen: 'SharedPlans',
+                  params: { splitSubscriptionId: sub.id },
+                },
+              })
+            }
+            disabled={offline}
+            accessibilityHint={offline ? DETAIL_COPY.offline : undefined}
+            fullWidth
+            testID="detail-split"
           />
         ) : null}
         {offline ? <Text style={styles.note}>{DETAIL_COPY.offline}</Text> : null}

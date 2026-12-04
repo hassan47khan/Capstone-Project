@@ -21,13 +21,20 @@ import { initials, outstandingCaption, SharedPlansScreen } from './SharedPlansSc
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const Stack = createNativeStackNavigator<any>();
 
-async function renderPlans(email: string = MOCK_EMAILS.full) {
+async function renderPlans(
+  email: string = MOCK_EMAILS.full,
+  params?: { splitSubscriptionId?: string },
+) {
   await tokenStore.setRefreshToken(`mock-refresh-${email}`);
   return renderWithProviders(
     <SessionProvider>
       <NavigationContainer>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="SharedPlans" component={SharedPlansScreen} />
+          <Stack.Screen
+            name="SharedPlans"
+            component={SharedPlansScreen}
+            initialParams={params}
+          />
         </Stack.Navigator>
       </NavigationContainer>
     </SessionProvider>,
@@ -254,5 +261,23 @@ describe('Shared Plans screen', () => {
     await renderPlans();
     await fireEvent.press(await screen.findByTestId('shared-new'));
     expect(await screen.findByTestId('new-plan-save')).toBeDisabled();
+  });
+});
+
+describe('arriving from "Split this plan" (11 §2.6)', () => {
+  it('opens the new-plan sheet with that subscription already chosen', async () => {
+    await renderPlans(MOCK_EMAILS.full, { splitSubscriptionId: 'sub-spotify' });
+
+    // The sheet is up without a tap, and the picker already names the plan, so
+    // the user is not asked to find it again after choosing it on Detail.
+    const picker = await screen.findByTestId('new-plan-subscription');
+    await waitFor(() => expect(picker.props.accessibilityValue?.text).toBe('Spotify'));
+  });
+
+  it('opens the plain list when it arrives with no subscription', async () => {
+    await renderPlans();
+    await screen.findByTestId('shared-new');
+
+    expect(screen.queryByTestId('new-plan-subscription')).toBeNull();
   });
 });

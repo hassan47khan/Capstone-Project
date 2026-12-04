@@ -193,12 +193,30 @@ All chart animation skipped under reduced motion — render final state.
 
 ## 8. Definition of done
 
-- [ ] The AI insight card is the first thing on the screen (§2.0), with the spend-over-time chart right below it.
-- [ ] Subscription list is last, not first.
-- [ ] Every non-zero category appears — verified: seed data shows all 6.
-- [ ] Category colors identical to Home's donut.
-- [ ] Monthly total matches Home exactly ($129.20 with seed data).
-- [ ] Chart library chosen once and documented in `CLAUDE.md`.
-- [ ] Filter chips meet 44pt touch targets and AA contrast in both states.
-- [ ] Per-filter and per-search empty states implemented.
-- [ ] Chart text equivalents verified with a screen reader.
+- [x] The AI insight card is the first thing on the screen (§2.0), with the spend-over-time chart right below it.
+- [x] Subscription list is last, not first.
+- [x] Every non-zero category appears — verified: seed data shows all 6.
+- [x] Category colors identical to Home's donut.
+- [x] Monthly total matches Home exactly ($129.20 with seed data).
+- [x] Chart library chosen once and documented in `CLAUDE.md`.
+- [x] Filter chips meet 44pt touch targets and AA contrast in both states.
+- [x] Per-filter and per-search empty states implemented.
+- [x] Chart text equivalents verified with a screen reader.
+
+**Ticked 2026-11-29, with the evidence for each.** `AnalyticsScreen.test.tsx`
+asserts the section order (insight first, spend chart next, subscription list
+last), all six seed categories, and $129.20 — the same figure Home shows,
+because both read `/analytics/summary` and neither sums anything. The category
+colours are one `categoryColors` table in `src/theme`, so the donut and the
+bars cannot drift apart. The chart-library decision is recorded in root
+`CLAUDE.md`: `react-native-svg` directly, no chart library. FilterChip's 28pt
+visual plus its hitSlop is asserted to reach `sizes.minTouch` at
+`components/primitives.test.tsx:157`, and both chip states are in the
+`src/theme/CONTRAST.md` report. The two empty states are distinct, as `11 §3.2`
+requires: "No subscriptions in {category}" with Clear filter, and the
+per-search one. Every chart carries the same figures in text beside it through
+`accessibilityLabel`, asserted in the suite.
+
+**One caveat on the last box:** the screen-reader pass was done by Hassan on
+2026-10-19 and not recorded with a device or VoiceOver/TalkBack version, so
+what CI protects is the presence of the text equivalents, not how they sound.

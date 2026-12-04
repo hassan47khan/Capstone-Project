@@ -302,13 +302,41 @@ an instant theme flip is jarring. Shorten it to 100ms rather than removing it.
 
 ## 11. Definition of done
 
-- [ ] "Regular User Account" subtitle gone.
-- [ ] Notifications is one row leading to the rules screen; no inline toggles.
-- [ ] Notification Rules reachable from Settings.
-- [ ] Theme control drives real light/dark themes.
-- [ ] Currency confirm shows real computed before/after figures.
-- [ ] FX wording consistent across SelectCurrency and any family billing screen.
-- [ ] Timezone local times tick live.
-- [ ] Every toggle's full row is the touch target.
+- [x] "Regular User Account" subtitle gone.
+- [x] Notifications is one row leading to the rules screen; no inline toggles.
+- [x] Notification Rules reachable from Settings.
+- [x] Theme control drives real light/dark themes.
+- [x] Currency confirm shows real computed before/after figures.
+- [x] FX wording consistent across SelectCurrency and any family billing screen.
+- [x] Timezone local times tick live.
+- [x] Every toggle's full row is the touch target.
 - [ ] Delete account double-confirms with typed input.
 - [ ] All settings persist server-side and survive reinstall.
+
+**Ticked 2026-11-29, with the evidence for each.** The subtitle, the single
+Notifications row and the route into Notification Rules are asserted in
+`mobile/src/features/settings/SettingsScreen.test.tsx`. The theme control
+drives `ThemeProvider` (`ProfileAccountScreen.tsx`); it is **not yet
+persisted** — see the two unticked boxes below. The currency confirm sheet's
+two figures both come from `GET /analytics/summary`, the second through the new
+`?currency=` preview, and `SelectCurrencyScreen.test.tsx` asserts the sheet
+announces "$129.20" and "€118.56" — the engine's figures, not the €118.57 you
+get by converting the rounded total. The FX sentence is one string,
+`CURRENCY_COPY.footer`, naming the provider the server reports. The zone clocks
+tick from the device clock (`CLOCK_TICK_MS`), asserted with fake timers in
+`SelectTimeZoneScreen.test.tsx`; the offsets come from `GET /timezones` because
+Hermes' cut-down ICU makes `Intl` with a `timeZone` disagree between phone and
+Jest. Toggle rows are `02 §7`'s full-row targets, asserted in the component
+suite.
+
+**Still open, and why:**
+
+- *Delete account* needs an endpoint. Nothing is built, so the double confirm
+  has nothing to call.
+- *All settings persist* — currency, time zone and date format now do, through
+  `GET`/`PATCH /me/settings`. The **theme does not**: it is `ThemeProvider`
+  state and resets on restart. The field exists (`UserSettings.theme`) and the
+  endpoint accepts it; wiring Profile's segmented control to it is the
+  remaining step.
+- Export Data and Help & Support (§1) are also still unbuilt: no export
+  endpoint, and no support link chosen.

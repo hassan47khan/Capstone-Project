@@ -33,6 +33,7 @@ import { tokenStore } from '@/session/tokenStore';
 import { MOCK_EMAILS } from '@/test/fixtures';
 import { createTestQueryClient, flattenStyle } from '@/test/render';
 import { server } from '@/test/server';
+import { CURRENCY_CHANGE_COPY } from '@/features/settings/ConfirmCurrencyChangeSheet';
 import { sizes, ThemeProvider } from '@/theme';
 
 import { AppNavigator } from './AppNavigator';
@@ -390,8 +391,8 @@ describe('the full tree is navigable (03 §1)', () => {
     ['SubscriptionDetail', { id: 'sub_1' }, 'Subscription Detail'],
     ['EditSubscription', { id: 'sub_1' }, 'Edit Subscription'],
     ['EditHistory', { id: 'sub_1' }, 'Edit History'],
-    ['SelectCurrency', undefined, 'Currency'],
-    ['SelectTimeZone', undefined, 'Time Zone'],
+    ['SelectCurrency', undefined, 'Select Currency'],
+    ['SelectTimeZone', undefined, 'Select Time Zone'],
     ['NotificationRules', undefined, 'Notification Rules'],
     ['ProfileAccount', undefined, 'Profile & Account'],
     ['ReviewExtraction', { id: 'ext-hulu' }, 'Review Extraction'],
@@ -438,7 +439,11 @@ describe('the full tree is navigable (03 §1)', () => {
       </Providers>,
     );
 
-    await waitFor(() => expect(screen.getByText('Switch to EUR?')).toBeOnTheScreen());
+    // The sheet's own title (09 §3). Its before/after figures come from the
+    // money engine, so they are asserted in the sheet's test, not here.
+    await waitFor(() =>
+      expect(screen.getByText(CURRENCY_CHANGE_COPY.title)).toBeOnTheScreen(),
+    );
   });
 
   const AUTH_ROUTES: [keyof AuthStackParamList, object | undefined, string][] = [
@@ -493,7 +498,7 @@ describe('the full tree is navigable (03 §1)', () => {
     await fireEvent.press(screen.getByTestId('settings-timezone'));
 
     await waitFor(() =>
-      expect(screen.getByRole('header', { name: 'Time Zone' })).toBeOnTheScreen(),
+      expect(screen.getByRole('header', { name: 'Select Time Zone' })).toBeOnTheScreen(),
     );
   });
 });

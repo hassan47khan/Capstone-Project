@@ -19,9 +19,46 @@
  *   The same call produces different output in the two, so a formatting test
  *   would pass in CI and the app would be wrong on the phone. A deterministic
  *   implementation is worth more than the convenience.
+ *
+ * Why the user's date format is module state and not a React context
+ *   09 §1 says dates follow the `date_format` setting, and most dates in the
+ *   app are built by plain helpers — homeCopy, chargeCopy, historyLines,
+ *   priceHistory — that take a date string and return a sentence. They are not
+ *   components and cannot read a hook, so a context would mean threading the
+ *   pattern through every caller of these three functions, in four people's
+ *   folders, to change one setting. Instead the pattern has one home here:
+ *   `setDisplayDateFormat` is called when the settings arrive and when the user
+ *   picks a new one, and every formatter reads it as its default while still
+ *   accepting an explicit pattern.
+ *
+ *   The cost, stated plainly: this is mutable module state, so it is shared by
+ *   everything in the process and a test that sets it must put it back
+ *   (`resetDisplayDateFormat` in the suite's teardown — src/test/setup.ts does
+ *   this for every suite). Changing it does not re-render anything by itself,
+ *   which is why saving the setting also sweeps the caches that hold dated
+ *   figures, exactly as a currency change does.
  */
 
-import type { CurrencyCode, MoneyString } from './types';
+import type { CurrencyCode, DateFormat, MoneyString } from './types';
+
+/** What dates look like before the user's setting has been read (09 §1). */
+export const DEFAULT_DATE_FORMAT: DateFormat = 'MMM d, yyyy';
+
+let displayDateFormat: DateFormat = DEFAULT_DATE_FORMAT;
+
+/** Called with `UserSettings.date_format`; see the header for why it lives here. */
+export function setDisplayDateFormat(pattern: DateFormat): void {
+  displayDateFormat = pattern;
+}
+
+export function getDisplayDateFormat(): DateFormat {
+  return displayDateFormat;
+}
+
+/** Back to the default — for sign-out, and for test teardown. */
+export function resetDisplayDateFormat(): void {
+  displayDateFormat = DEFAULT_DATE_FORMAT;
+}
 
 /**
  * ISO 4217 minor-unit exponents — how many decimal places a currency has.
@@ -262,21 +299,64 @@ function parseDateOnly(
   return { year, month, day };
 }
 
-/** "2026-10-03" -> "Oct 3". The list-row and renewal style. */
-export function formatDateShort(value: string): string {
+const pad = (value: number): string => String(value).padStart(2, '0');
+
+/**
+ * "2026-10-03" -> "Oct 3" in the default format. The list-row and renewal
+ * style: the day without the year, since these are all dates near today.
+ *
+ * The numeric formats drop the year the same way, keeping their own separator
+ * and field order so a user who chose DD/MM is never shown 10/03 meaning
+ * October.
+ */
+export function formatDateShort(
+  value: string,
+  pattern: DateFormat = displayDateFormat,
+): string {
   const parsed = parseDateOnly(value);
   if (!parsed) return value;
-  return `${MONTHS_SHORT[parsed.month - 1]} ${parsed.day}`;
+  const { month, day } = parsed;
+  switch (pattern) {
+    case 'MM/DD/YYYY':
+      return `${pad(month)}/${pad(day)}`;
+    case 'DD/MM/YYYY':
+      return `${pad(day)}/${pad(month)}`;
+    case 'YYYY-MM-DD':
+      return `${pad(month)}-${pad(day)}`;
+    default:
+      return `${MONTHS_SHORT[month - 1]} ${day}`;
+  }
 }
 
-/** "2026-10-03" -> "Oct 3, 2026". The detail-screen style. */
-export function formatDateLong(value: string): string {
+/** "2026-10-03" -> "Oct 3, 2026" in the default format. The detail-screen style. */
+export function formatDateLong(
+  value: string,
+  pattern: DateFormat = displayDateFormat,
+): string {
   const parsed = parseDateOnly(value);
   if (!parsed) return value;
-  return `${MONTHS_SHORT[parsed.month - 1]} ${parsed.day}, ${parsed.year}`;
+  const { year, month, day } = parsed;
+  switch (pattern) {
+    case 'MM/DD/YYYY':
+      return `${pad(month)}/${pad(day)}/${year}`;
+    case 'DD/MM/YYYY':
+      return `${pad(day)}/${pad(month)}/${year}`;
+    case 'YYYY-MM-DD':
+      return `${year}-${pad(month)}-${pad(day)}`;
+    default:
+      return `${MONTHS_SHORT[month - 1]} ${day}, ${year}`;
+  }
 }
 
-/** "2026-10-12" -> "October 12, 2026". For screen-reader labels, where "Oct" reads badly. */
+/**
+ * "2026-10-12" -> "October 12, 2026". For screen-reader labels, where "Oct"
+ * reads badly.
+ *
+ * This one ignores the user's format on purpose. The setting exists so dates
+ * are quick to *read*, and "10/12/2026" spoken aloud is both slower and
+ * ambiguous — the very ambiguity the numeric formats are chosen to resolve
+ * visually. Said in words there is nothing to disambiguate (09 §10).
+ */
 export function formatDateSpoken(value: string): string {
   const parsed = parseDateOnly(value);
   if (!parsed) return value;

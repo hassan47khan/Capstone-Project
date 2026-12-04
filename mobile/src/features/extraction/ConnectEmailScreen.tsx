@@ -26,9 +26,13 @@
  *   unavailable the AI is off or out of quota (503 `extraction_unavailable`):
  *               say so and offer manual entry
  *
+ *   reconnect   Google has withdrawn the grant (GET /integrations/gmail says
+ *               `needs_reconnect`): say which account and why, and make the
+ *               primary "Reconnect Gmail". Without this the screen looked
+ *               connected and every scan failed with `gmail_not_connected`.
+ *
  * Outlook is hidden for the MVP (11 §2.1): a button that does nothing is a
- * dead end. There's no "is Gmail connected?" endpoint yet, so a returning user
- * with nothing pending sees Connect Gmail again; connecting twice is harmless.
+ * dead end.
  */
 import { useNavigation } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -58,6 +62,7 @@ import { makeStyles, opacity, radius, sizes, spacing, useTheme } from '@/theme';
 import {
   connectGmail,
   disconnectGmail,
+  getGmailStatus,
   extractionKeys,
   listPending,
   startScan,
@@ -96,6 +101,12 @@ export const CONNECT_COPY = {
   disconnectMessage:
     'SubTrak stops reading your email and deletes everything waiting for review. Subscriptions you already added stay.',
   checkThis: 'Check This',
+  // 11 §2.8. Named rather than generic, so the user knows which Google
+  // account to expect on the consent screen.
+  reconnectTitle: 'Gmail access has expired',
+  reconnectMessage: (email: string) =>
+    `Google is no longer letting SubTrak read ${email}. Reconnect to scan again.`,
+  reconnect: 'Reconnect Gmail',
 } as const;
 
 const BENEFITS: { icon: LucideIcon; title: string; description: string }[] = [
@@ -133,6 +144,10 @@ export function ConnectEmailScreen() {
     queryFn: listPending,
     refetchInterval: (query) => (query.state.data?.scanning ? SCAN_POLL_MS : false),
   });
+  const gmail = useQuery({ queryKey: extractionKeys.gmail(), queryFn: getGmailStatus });
+  // Consented once, refused since (11 §2.8). Different from never connected:
+  // the user is not starting from scratch, a grant lapsed.
+  const needsReconnect = gmail.data?.needs_reconnect ?? false;
   const results = pending.data?.results ?? [];
   const scanning = pending.data?.scanning ?? false;
   // Reviews left over from an earlier scan: go straight to the list.
@@ -293,6 +308,17 @@ export function ConnectEmailScreen() {
       </Text>
       <Text style={styles.subcopy}>{CONNECT_COPY.subcopy}</Text>
 
+      {needsReconnect && phase !== 'failed' ? (
+        // Not danger: nothing has gone wrong, a grant simply lapsed (11 §2.8
+        // keeps red off these screens except the connect error).
+        <View style={styles.notice} accessibilityRole="alert" testID="connect-reconnect">
+          <Text style={styles.title}>{CONNECT_COPY.reconnectTitle}</Text>
+          <Text style={styles.noticeText}>
+            {CONNECT_COPY.reconnectMessage(gmail.data?.email ?? '')}
+          </Text>
+        </View>
+      ) : null}
+
       {phase === 'failed' ? (
         // 11 §2.3: danger is right here, this is a real error.
         <View style={styles.failed} accessibilityRole="alert" testID="connect-failed">
@@ -322,7 +348,13 @@ export function ConnectEmailScreen() {
       </Card>
 
       <Button
-        label={phase === 'failed' ? CONNECT_COPY.retry : CONNECT_COPY.connect}
+        label={
+          phase === 'failed'
+            ? CONNECT_COPY.retry
+            : needsReconnect
+              ? CONNECT_COPY.reconnect
+              : CONNECT_COPY.connect
+        }
         onPress={() => connect.mutate()}
         loading={busy}
         loadingLabel={CONNECT_COPY.connecting}

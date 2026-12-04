@@ -33,10 +33,18 @@
 import type { Category } from '@/theme/tokens';
 
 import type {
+  ContractCurrencyList,
+  ContractCurrencyOption,
+  ContractDateFormat,
+  ContractTheme,
+  ContractTimeZoneList,
+  ContractTimeZoneOption,
   ContractError,
   ContractTokenPair,
   ContractUserProfile,
+  ContractUserSettings,
   EmailRequestBody,
+  PatchedUserSettingsUpdateRequest,
   EmailTokenRequestBody,
   LoginRequestBody,
   PasswordResetConfirmRequestBody,
@@ -137,18 +145,41 @@ export type PasswordResetConfirmBody = PasswordResetConfirmRequestBody;
 
 export type UserProfile = ContractUserProfile;
 
-// NO CONTRACT: /me/settings is not in schema.yml yet.
-export interface UserSettings {
-  /** Display currency. Each subscription keeps the currency it is billed in. */
-  currency: CurrencyCode;
-  /** IANA zone name, e.g. "America/New_York". Null until the user picks one. */
-  timezone: string | null;
-  /**
-   * False when the user has never chosen a zone. The app shows a "Time zone not
-   * set" state, and the server treats them as UTC (specification section 8).
-   */
-  timezone_set: boolean;
-}
+/**
+ * Display settings (09 §1, §6). `timezone` is null and `timezone_set` false
+ * until the user picks a zone: the app shows a "Time zone not set" state, and
+ * the server treats them as UTC (specification section 8).
+ *
+ * `date_format` and `theme` are unions in the contract, so the values the
+ * server accepts are the values this app can hold; `DATE_FORMATS` and `THEMES`
+ * below list them in the order the screens show them.
+ */
+export type UserSettings = ContractUserSettings;
+
+/** What PATCH /me/settings accepts; send only what changed. */
+export type UserSettingsUpdate = PatchedUserSettingsUpdateRequest;
+
+/**
+ * The Date Format row's options (09 §1), in the order it lists them, and the
+ * App theme segments (09 §6) where `system` follows the OS.
+ *
+ * The values are the server's (`DATE_FORMATS` in accounts/serializers.py and
+ * `UserSettings.Theme`); these arrays exist so a screen can map over them. The
+ * types come from the contract, so dropping one server-side is a compile error
+ * here rather than a 400 at runtime.
+ */
+export const DATE_FORMATS: readonly DateFormat[] = [
+  'MMM d, yyyy',
+  'MM/DD/YYYY',
+  'DD/MM/YYYY',
+  'YYYY-MM-DD',
+];
+
+export const THEMES: readonly Theme[] = ['light', 'dark', 'system'];
+
+export type DateFormat = ContractDateFormat;
+
+export type Theme = ContractTheme;
 
 /**
  * One switch per alert type. `discreet` replaces the subscription name with
@@ -166,19 +197,30 @@ export interface NotificationPreferences {
 /**
  * A currency offered in the picker.
  *
- * `rate_available` is false when no exchange rate has been stored. Those are not
- * offered as a display currency, and a subscription billed in one is shown
- * unconverted with a visible marker rather than silently summed (US-4).
+ * `rate_available` is false when no exchange rate has been stored. Those are
+ * listed but cannot be chosen — hiding them would leave a user hunting for a
+ * currency that is simply unconvertible today (09 §2) — and a subscription
+ * billed in one is shown unconverted with a visible marker rather than
+ * silently summed (US-4).
  */
-// NO CONTRACT: /currencies is not in schema.yml yet.
-export interface CurrencyOption {
-  code: CurrencyCode;
-  name: string;
-  symbol: string;
-  rate_available: boolean;
-  /** Date of the rate being used. Shown in the picker footnote. */
-  rate_as_of: DateOnly | null;
-}
+export type CurrencyOption = ContractCurrencyOption;
+
+/** The picker's whole response: the rows plus the provider its footer names. */
+export type CurrencyList = ContractCurrencyList;
+
+/**
+ * One time zone the picker offers (09 §4).
+ *
+ * `utc_offset_minutes` is the offset in force when the server answered, so the
+ * app shows a local clock by adding it to UTC — plain arithmetic, because
+ * Hermes ships a cut-down ICU and `Intl` with a `timeZone` disagrees between
+ * the phone and Jest (see format.ts). It also means the list goes an hour
+ * stale across a DST change until it is refetched.
+ */
+export type TimeZoneOption = ContractTimeZoneOption;
+
+/** The zone rows plus the group headings, in display order. */
+export type TimeZoneList = ContractTimeZoneList;
 
 // ---------------------------------------------------------------------------
 // Epic C — Dashboard and Expense Tracking (US-6 to US-8)

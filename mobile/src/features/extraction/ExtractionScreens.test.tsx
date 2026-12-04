@@ -17,7 +17,7 @@ import { MOCK_EMAILS } from '@/test/fixtures';
 import { renderWithProviders } from '@/test/render';
 import { server } from '@/test/server';
 
-import { ConnectEmailScreen } from './ConnectEmailScreen';
+import { CONNECT_COPY, ConnectEmailScreen } from './ConnectEmailScreen';
 import { authorizeGmail } from './gmailAuth';
 import { ReviewExtractionScreen } from './ReviewExtractionScreen';
 
@@ -204,6 +204,91 @@ describe('Connect Email (11 §2.3)', () => {
 
     expect(await screen.findByTestId('connect-unavailable')).toBeOnTheScreen();
     expect(screen.getByTestId('connect-add-manually')).toBeOnTheScreen();
+  });
+});
+
+describe('Gmail access withdrawn (11 §2.8)', () => {
+  const serveStatus = (body: object) =>
+    server.use(http.get('*/integrations/gmail', () => HttpResponse.json(body)));
+
+  const REVOKED = {
+    connected: false,
+    needs_reconnect: true,
+    email: 'alex@subtrak.test',
+    connected_at: '2026-10-01T09:00:00Z',
+  };
+
+  it('says which account lapsed, and why', async () => {
+    serveStatus(REVOKED);
+    servePending();
+    await renderScreen('ConnectEmail');
+
+    const notice = await screen.findByTestId('connect-reconnect');
+    expect(within(notice).getByText(CONNECT_COPY.reconnectTitle)).toBeOnTheScreen();
+    expect(
+      within(notice).getByText(CONNECT_COPY.reconnectMessage('alex@subtrak.test')),
+    ).toBeOnTheScreen();
+  });
+
+  it('makes the primary Reconnect, not Connect', async () => {
+    serveStatus(REVOKED);
+    servePending();
+    await renderScreen('ConnectEmail');
+    await screen.findByTestId('connect-reconnect');
+
+    expect(screen.getByText(CONNECT_COPY.reconnect)).toBeOnTheScreen();
+    expect(screen.queryByText(CONNECT_COPY.connect)).toBeNull();
+  });
+
+  it('is announced, because it is the reason scans are failing', async () => {
+    serveStatus(REVOKED);
+    servePending();
+    await renderScreen('ConnectEmail');
+
+    expect((await screen.findByTestId('connect-reconnect')).props.accessibilityRole).toBe(
+      'alert',
+    );
+  });
+
+  it('reconnecting goes through the same consent flow', async () => {
+    serveStatus(REVOKED);
+    servePending();
+    authorize.mockResolvedValue(GRANTED);
+    await renderScreen('ConnectEmail');
+    await screen.findByTestId('connect-reconnect');
+
+    await fireEvent.press(screen.getByText(CONNECT_COPY.reconnect));
+
+    await waitFor(() => expect(authorize).toHaveBeenCalled());
+  });
+
+  it('shows nothing extra when the grant is healthy', async () => {
+    serveStatus({
+      connected: true,
+      needs_reconnect: false,
+      email: 'alex@subtrak.test',
+      connected_at: '2026-10-01T09:00:00Z',
+    });
+    servePending();
+    await renderScreen('ConnectEmail');
+    await screen.findByText(CONNECT_COPY.headline);
+
+    expect(screen.queryByTestId('connect-reconnect')).toBeNull();
+    expect(screen.getByText(CONNECT_COPY.connect)).toBeOnTheScreen();
+  });
+
+  it('never connected is not the same as needing to reconnect', async () => {
+    serveStatus({
+      connected: false,
+      needs_reconnect: false,
+      email: null,
+      connected_at: null,
+    });
+    servePending();
+    await renderScreen('ConnectEmail');
+    await screen.findByText(CONNECT_COPY.headline);
+
+    expect(screen.queryByTestId('connect-reconnect')).toBeNull();
   });
 });
 

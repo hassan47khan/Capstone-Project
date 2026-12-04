@@ -115,6 +115,30 @@ def disconnect(user, *, transport: httpx.BaseTransport | None = None) -> None:
         PendingExtraction.objects.filter(owner=user).delete()
 
 
+def status_for(user) -> dict:
+    """The Connected email row's three states (11 §2.8).
+
+    A stored row with `revoked_at` set means the user consented once and
+    Google has since withdrawn it, which reads differently from never having
+    connected: one offers Reconnect, the other Connect.
+    """
+    connection = GmailConnection.objects.filter(user=user).first()
+    if connection is None:
+        return {
+            "connected": False,
+            "needs_reconnect": False,
+            "email": None,
+            "connected_at": None,
+        }
+    revoked = connection.revoked_at is not None
+    return {
+        "connected": not revoked,
+        "needs_reconnect": revoked,
+        "email": connection.email,
+        "connected_at": connection.connected_at,
+    }
+
+
 def access_token_for(user, *, transport: httpx.BaseTransport | None = None) -> str:
     """An access token for a scan, or 409 `gmail_not_connected`.
 

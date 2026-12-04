@@ -51,6 +51,7 @@ import {
 } from './notificationFixtures';
 import {
   contractHomeFor,
+  summaryIn,
   insightFor,
   spendFor,
   upcomingMonthFor,
@@ -80,6 +81,9 @@ import {
   MOCK_PASSWORD,
   mockAccounts,
   mockCurrencies,
+  MOCK_RATES_PROVIDER,
+  MOCK_TIME_ZONE_REGIONS,
+  mockTimeZones,
   mockNotificationPreferences,
 } from './fixtures';
 
@@ -187,16 +191,29 @@ let preferences = { ...mockNotificationPreferences };
 // The AI epic (11 §2): who has connected Gmail, what their scans found, trial
 // decisions, and which shared-plan payments were reminded today.
 let gmailConnected = new Set<string>();
+/** Stands in for Google withdrawing the grant (11 §2.8). See `revokeMockGmail`. */
+let gmailRevoked = new Set<string>();
 let pendingExtractions: Record<string, PendingExtraction[]> = {};
 let trialDecisions: Record<string, Trial['decision']> = {};
 let remindedPayments = new Set<string>();
 let sharedPlans: Record<string, SharedPlanList> = {};
+
+/**
+ * Marks a connected account's grant as withdrawn, the way Google can at any
+ * time. The real server sets `revoked_at` when a refresh is refused
+ * (backend/extraction/service.py); there is no API to ask for it, so a test
+ * reaches for this.
+ */
+export function revokeMockGmail(email: string): void {
+  gmailRevoked.add(email);
+}
 
 export function resetMockState(): void {
   subscriptionOverrides = {};
   preferences = { ...mockNotificationPreferences };
   resetCreatedSubscriptions();
   gmailConnected = new Set();
+  gmailRevoked = new Set();
   pendingExtractions = {};
   trialDecisions = {};
   remindedPayments = new Set();
@@ -433,14 +450,20 @@ export const routes: Route[] = [
       // rejects it rather than trusting the client to have filtered the list.
       if (patch.currency) {
         const option = mockCurrencies.find((c) => c.code === patch.currency);
-        if (!option || !option.rate_available) {
+        if (!option) {
           return fail(
             400,
-            'validation_error',
-            'That currency is not available right now.',
-            {
-              currency: ['No exchange rate is available for this currency.'],
-            },
+            'currency_unsupported',
+            `SubTrak does not support ${patch.currency} as a display currency.`,
+            { currency: ['Choose a currency from the list.'] },
+          );
+        }
+        if (!option.rate_available) {
+          return fail(
+            400,
+            'rate_unavailable',
+            `No exchange rate for ${patch.currency} yet. Try again later.`,
+            { currency: ['No exchange rate available.'] },
           );
         }
       }
@@ -491,8 +514,18 @@ export const routes: Route[] = [
 
   {
     method: 'GET',
+    pattern: '/timezones',
+    handler: protectedRoute(() =>
+      ok({ regions: MOCK_TIME_ZONE_REGIONS, results: mockTimeZones }),
+    ),
+  },
+
+  {
+    method: 'GET',
     pattern: '/currencies',
-    handler: protectedRoute(() => ok({ results: mockCurrencies })),
+    handler: protectedRoute(() =>
+      ok({ provider: MOCK_RATES_PROVIDER, results: mockCurrencies }),
+    ),
   },
 
   // --- Epic C: Dashboard and Expense Tracking ------------------------------
@@ -525,8 +558,14 @@ export const routes: Route[] = [
   {
     method: 'GET',
     pattern: '/analytics/summary',
-    handler: protectedRoute((_request, account) =>
-      ok(contractHomeFor(account.profile.email).summary),
+    // `currency` previews the totals in another display currency without
+    // saving it (09 §3); without it, the saved one is used.
+    handler: protectedRoute((request, account) =>
+      ok(
+        request.query.currency
+          ? summaryIn(account.profile.email, String(request.query.currency))
+          : contractHomeFor(account.profile.email).summary,
+      ),
     ),
   },
 
@@ -767,6 +806,7 @@ export const routes: Route[] = [
         return fail(400, 'gmail_denied', 'Access was denied or timed out.');
       }
       gmailConnected.add(account.profile.email);
+      gmailRevoked.delete(account.profile.email);
       return ok({
         provider: 'gmail',
         email: account.profile.email,
@@ -775,10 +815,43 @@ export const routes: Route[] = [
     }),
   },
   {
+    method: 'GET',
+    pattern: '/integrations/gmail',
+    handler: protectedRoute((_request, account) => {
+      const email = account.profile.email;
+      // `gmailRevoked` stands in for Google withdrawing the grant (11 §2.8):
+      // a test adds to it to get the Reconnect state.
+      if (gmailRevoked.has(email)) {
+        return ok({
+          connected: false,
+          needs_reconnect: true,
+          email,
+          connected_at: '2026-10-01T09:00:00Z',
+        });
+      }
+      return gmailConnected.has(email)
+        ? ok({
+            connected: true,
+            needs_reconnect: false,
+            email,
+            connected_at: '2026-10-01T09:00:00Z',
+          })
+        : ok({
+            connected: false,
+            needs_reconnect: false,
+            email: null,
+            connected_at: null,
+          });
+    }),
+  },
+  {
     method: 'DELETE',
     pattern: '/integrations/gmail',
     handler: protectedRoute((_request, account) => {
       gmailConnected.delete(account.profile.email);
+      // Disconnecting is the user's own choice, so the row goes back to
+      // Connect rather than nagging them to reconnect.
+      gmailRevoked.delete(account.profile.email);
       pendingExtractions[account.profile.email] = [];
       return ok(null, 204);
     }),

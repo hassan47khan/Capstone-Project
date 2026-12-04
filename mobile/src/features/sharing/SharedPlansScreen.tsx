@@ -27,7 +27,7 @@
  * "Contract alert" card is cut, and avatar initials are `text`, not the
  * frame's 2.92:1 gold. Totals elsewhere still count the full bill.
  */
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Share, Text, View } from 'react-native';
@@ -49,6 +49,8 @@ import {
   useToast,
 } from '@/components';
 import { makeStyles, radius, serviceTint, sizes, spacing, useTheme } from '@/theme';
+
+import type { SettingsStackParamList } from '@/navigation/types';
 
 import { notCountedFor } from '../home/homeCopy';
 import { describeCycle } from '../subscriptions/formRules';
@@ -93,7 +95,15 @@ export function outstandingCaption(plans: SharedPlan[]): string {
 export function SharedPlansScreen() {
   const styles = useStyles();
   const navigation = useNavigation();
-  const [creating, setCreating] = useState(false);
+  /**
+   * Arrives with a subscription when the user came from "Split this plan" on
+   * Subscription detail (11 §2.6), so the sheet opens straight away with it
+   * chosen instead of making them find it in the picker again.
+   */
+  const split =
+    useRoute<RouteProp<SettingsStackParamList, 'SharedPlans'>>().params
+      ?.splitSubscriptionId;
+  const [creating, setCreating] = useState(Boolean(split));
 
   const plans = useQuery({ queryKey: sharedPlanKeys.list(), queryFn: listSharedPlans });
   const header = (
@@ -185,7 +195,11 @@ export function SharedPlansScreen() {
         testID="shared-new"
       />
 
-      <NewSharedPlanSheet visible={creating} onClose={() => setCreating(false)} />
+      <NewSharedPlanSheet
+        visible={creating}
+        subscriptionId={split}
+        onClose={() => setCreating(false)}
+      />
     </Screen>
   );
 }

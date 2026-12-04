@@ -13,4 +13,9 @@ urlpatterns = [
     path("auth/password-reset/request", views.PasswordResetRequestView.as_view()),
     path("auth/password-reset/confirm", views.PasswordResetConfirmView.as_view()),
     path("auth/me", views.AuthMeView.as_view()),
+    # Under /me with the rest of the caller's own settings, like
+    # /me/notification-rules; neither 04 §5 nor 09 names a path.
+    path("me/settings", views.SettingsView.as_view()),
+    path("currencies", views.CurrenciesView.as_view()),
+    path("timezones", views.TimeZonesView.as_view()),
 ]

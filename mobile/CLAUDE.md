@@ -134,6 +134,18 @@ nobody "fixes" them back.
   non-functional under jest-expo, and MSW will not patch it. See
   `src/test/polyfills.ts`. Consequence: an RN-specific fetch bug would not be
   caught here.
+- **`Intl` with a `timeZone` disagrees between Hermes and Node.** Same root
+  cause as the `Intl.NumberFormat` note in `src/api/format.ts`: the app runs on
+  Hermes with a cut-down ICU, Jest on Node with full ICU, so a zone-aware
+  format passes in CI and is wrong on the phone. The time zone picker therefore
+  takes the offset from `GET /timezones` and does the arithmetic itself
+  (`formatZoneTime`). Don't "simplify" it back to `Intl`.
+- **An animation sampled on real timers is a flake, not a test.** The spend
+  chart's draw is 300ms; asserting mid-draw after an `await` passed locally and
+  failed about one full CI run in three, naming a different suite each time
+  because the report blames whichever worker lost. Switch to fake timers after
+  the network work, as `AnalyticsScreen.test.tsx` does, and assert both the
+  start and the finish.
 - **`perf-shim.ts` must run before `polyfills.ts`.** undici captures
   `performance.markResourceTiming` at module load, and ESM imports hoist.
 - **MSW v3 renamed `onUnhandledRequest` to `onUnhandledFrame`.** The old name is
@@ -160,7 +172,21 @@ Before a pull request:
 
 ## Not built yet
 
-Phase 0 shipped the scaffold, theme, 20 primitives, API layer, mocks, session
-and navigation shell. Every screen is a `Placeholder`. Phase 1 is Epic A, Phase 2
-Epic C, Phase 3 Epic B. Epics D–H are typed seams only — see
-`src/features/*/index.ts`.
+This section was written at Phase 0, when every screen was a `Placeholder`.
+Most are now real — Home, auth, Calendar, Analytics, subscriptions, Settings,
+the AI screens, Family — so treat `docs/handoff/*`'s Definition-of-done lists
+as the live record of what is finished and what is not. What is still missing
+for a reason:
+
+- **Export Data, Change password, Delete account** (`09 §6`): no endpoints
+  exist, so there is nothing for a screen to call.
+- **Help & Support** (`09 §1`): no support link has been chosen.
+- **Haptic feedback** (`09 §6`): nothing in the app vibrates yet, and a toggle
+  that does nothing is worse than no toggle.
+- **The offline write queue** (`11 §3.4`): in review, not merged.
+- **Family settings and Currency & billing** (`10 §3.2`, `§3.7`): `10` is a
+  stretch goal its own spec recommends cutting.
+
+**Nothing has been verified against the real API on a device yet.** Every suite
+runs against the mock transport, and `src/test/smoke.test.tsx` deliberately
+stops short of asserting Home's total for that reason — see `11 §3.6`.

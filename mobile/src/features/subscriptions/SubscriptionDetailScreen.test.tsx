@@ -7,7 +7,7 @@ import { join } from 'path';
 
 import { NavigationContainer, useRoute } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { fireEvent, screen, within } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { http, HttpResponse } from 'msw';
 import { Text } from 'react-native';
 
@@ -67,6 +67,7 @@ async function renderDetail(id: string) {
             initialParams={{ id }}
           />
           <Stack.Screen name="EditSubscription" component={Stub} />
+          <Stack.Screen name="MainTabs" component={Stub} />
         </Stack.Navigator>
       </NavigationContainer>
     </SessionProvider>,
@@ -185,6 +186,33 @@ describe('every subscription Home links to (review of #121)', () => {
 
     await renderDetail('sub-spotify');
     expect(await screen.findByText('Not found')).toBeOnTheScreen();
+  });
+});
+
+describe('Split this plan (11 §2.6)', () => {
+  it('opens Shared plans in the Settings tab with the subscription chosen', async () => {
+    // Shared plans lives in the Settings stack, so this is a cross-tab jump;
+    // arriving without the id would make the user pick it again.
+    await renderDetail('sub-netflix');
+    await screen.findByTestId('detail-split');
+
+    await fireEvent.press(screen.getByTestId('detail-split'));
+
+    const stub = await screen.findByTestId('stub');
+    expect(stub).toHaveTextContent(/^MainTabs/);
+    expect(stub).toHaveTextContent(/"screen":"SharedPlans"/);
+    expect(stub).toHaveTextContent(/"splitSubscriptionId":"sub-netflix"/);
+  });
+
+  it('goes away once the subscription is cancelled', async () => {
+    // Nothing recurring left to split.
+    await renderDetail('sub-netflix');
+    await screen.findByTestId('detail-split');
+
+    await fireEvent.press(screen.getByTestId('detail-cancel'));
+    await fireEvent.press(await screen.findByTestId('cancel-sheet-confirm'));
+
+    await waitFor(() => expect(screen.queryByTestId('detail-split')).toBeNull());
   });
 });
 

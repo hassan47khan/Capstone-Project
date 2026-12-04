@@ -24,7 +24,22 @@ export const extractionKeys = {
   all: ['extractions'] as const,
   pending: () => [...extractionKeys.all, 'pending'] as const,
   rules: () => ['notification-rules'] as const,
+  gmail: () => ['integrations', 'gmail'] as const,
 };
+
+/** Whether Gmail is connected, and whether Google has withdrawn the grant. */
+export type GmailStatus = components['schemas']['GmailStatus'];
+
+/**
+ * The Connected email row's state (11 §2.8).
+ *
+ * Three states, not two: never connected, connected, and connected-but-
+ * revoked. Google can withdraw the grant at any time, and without this the
+ * app would only find out by failing a scan.
+ */
+export function getGmailStatus(): Promise<GmailStatus> {
+  return request<GmailStatus>('/integrations/gmail');
+}
 
 /** Trades the OAuth code for read-only Gmail access. 400 `gmail_denied`. */
 export function connectGmail(input: {

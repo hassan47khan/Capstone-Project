@@ -18,6 +18,7 @@ import type {
   UpcomingBill,
 } from '@/api/analyticsTypes';
 
+import type { Money } from '@/api/types';
 import type { InsightResponse } from '@/features/analytics/insight';
 
 import { MOCK_EMAILS } from './fixtures';
@@ -396,6 +397,50 @@ export const contractHome: Record<string, ContractHome> = {
     },
   },
 };
+
+/**
+ * `GET /analytics/summary?currency=EUR` — Alex's totals in euros, for
+ * ConfirmCurrencyChange's before/after card (09 §3).
+ *
+ * **Measured from the real server**, not computed here: at the seed rate
+ * 0.9177 the monthly total is €118.56, which is what 09 §3 states. Converting
+ * the rounded $129.20 instead gives €118.57, because the engine converts each
+ * subscription unrounded and rounds the sum once (04 §3.4). Keeping the real
+ * figures means a screen test cannot pass against a mock that is a cent off
+ * from what the phone will show.
+ *
+ * Captured 2026-11-29 from `GET /analytics/summary` on the seed dataset with
+ * the display currency set to EUR.
+ */
+const eur = (amount: string): Money => ({ amount, currency: 'EUR' });
+
+export const alexSummaryEur: AnalyticsSummary = {
+  ...alexSummary,
+  display_currency: 'EUR',
+  monthly_total: eur('118.56'),
+  annual_total: eur('1422.75'),
+  pending_trials_monthly: eur('38.53'),
+  categories: alexSummary.categories.map((row, index) => ({
+    ...row,
+    // Same order as alexSummary: productivity, entertainment, ai-tools,
+    // health-wellness, news-media, cloud-storage.
+    amount: eur(
+      ['50.47', '37.14', '18.35', '5.96', '3.90', '2.74'][index] ?? row.amount.amount,
+    ),
+  })),
+};
+
+/**
+ * The preview the confirm sheet reads. Only EUR is measured, because that is
+ * the one currency the seed stores a rate for — the same reason the backend's
+ * own tests use it. Anything else falls back to the saved totals rather than
+ * inventing a conversion.
+ */
+export function summaryIn(email: string, currency: string): AnalyticsSummary {
+  const summary = contractHomeFor(email).summary;
+  if (currency !== 'EUR' || summary !== alexSummary) return summary;
+  return alexSummaryEur;
+}
 
 /**
  * GET /analytics/spend-over-time?months=n: the last n months. Alex has a real

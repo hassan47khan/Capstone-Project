@@ -76,6 +76,9 @@ export interface paths {
         /**
          * @description Monthly and annual totals and the category breakdown. The one source for
          *     Home's donut and Analytics' bars (08 §3).
+         *
+         *     `currency` previews the same totals in another display currency without
+         *     saving it (09 §3). 400 `currency_unsupported` or `rate_unavailable`.
          */
         get: operations["analytics_summary"];
         put?: never;
@@ -316,6 +319,23 @@ export interface paths {
          *     409 `charge_already_confirmed`.
          */
         post: operations["charges_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/currencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every supported display currency, with the date of the rate in use. */
+        get: operations["currencies_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -591,7 +611,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * @description Whether Gmail is connected, and whether it needs reconnecting (11 §2.8).
+         *
+         *     `needs_reconnect` is how Settings shows "Reconnect" instead of a dead
+         *     row: a refresh token Google refuses marks the connection revoked
+         *     (`access_token_for`), and the user has to consent again.
+         */
+        get: operations["gmail_status"];
         put?: never;
         post?: never;
         /** @description Revoke Gmail access and delete every pending extraction. */
@@ -699,6 +726,31 @@ export interface paths {
         head?: never;
         /** @description Change one or more settings, and reschedule what they affect. */
         patch: operations["notification_rules_update"];
+        trace?: never;
+    };
+    "/api/v1/me/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's display settings (handoff 09 §1, §6). */
+        get: operations["me_settings_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * @description Change one or more display settings.
+         *
+         *     400 `currency_unsupported`: not a currency SubTrak offers.
+         *     400 `rate_unavailable`: supported, but no exchange rate is stored, so
+         *     totals could not be converted (09 §7 keeps this off the client's guess).
+         *     400 `timezone_invalid`: not an IANA zone name.
+         */
+        patch: operations["me_settings_update"];
         trace?: never;
     };
     "/api/v1/notifications": {
@@ -922,6 +974,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/timezones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every offered zone, grouped by region, with its current offset. */
+        get: operations["timezones_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trials": {
         parameters: {
             query?: never;
@@ -1046,6 +1115,24 @@ export interface components {
             /** @description Keep Resend disabled for this long, with a visible countdown. */
             cooldown_seconds: number;
         };
+        CurrencyList: {
+            /** @description Named in the picker footer (09 §2). */
+            provider: string;
+            results: components["schemas"]["CurrencyOption"][];
+        };
+        /** @description One row of SelectCurrency (09 §2). Matches `CurrencyOption` in types.ts. */
+        CurrencyOption: {
+            code: string;
+            name: string;
+            symbol: string;
+            /** @description False when no rate is stored; the row is listed but cannot be chosen. */
+            rate_available: boolean;
+            /**
+             * Format: date
+             * @description Date of the rate in use. Null for the base currency and when none is stored.
+             */
+            rate_as_of: string | null;
+        };
         /**
          * @description * `days` - days
          *     * `weeks` - weeks
@@ -1054,6 +1141,14 @@ export interface components {
          * @enum {string}
          */
         CustomCycleUnitEnum: "days" | "weeks" | "months" | "years";
+        /**
+         * @description * `MMM d, yyyy` - MMM d, yyyy
+         *     * `MM/DD/YYYY` - MM/DD/YYYY
+         *     * `DD/MM/YYYY` - DD/MM/YYYY
+         *     * `YYYY-MM-DD` - YYYY-MM-DD
+         * @enum {string}
+         */
+        DateFormatEnum: "MMM d, yyyy" | "MM/DD/YYYY" | "DD/MM/YYYY" | "YYYY-MM-DD";
         Device: {
             id: string;
             platform: components["schemas"]["PlatformEnum"];
@@ -1241,6 +1336,27 @@ export interface components {
             email: string;
             /** Format: date-time */
             connected_at: string;
+        };
+        /**
+         * @description What Settings needs to draw the Connected email row (11 §2.8).
+         *
+         *     Three states, not two: never connected, connected, and connected-but-
+         *     revoked. The third is why this endpoint exists — Google can withdraw the
+         *     grant at any time, and without somewhere to ask, the app only finds out by
+         *     failing a scan.
+         */
+        GmailStatus: {
+            /** @description True only when a usable grant is stored. */
+            connected: boolean;
+            /** @description True when a grant was stored and Google has since refused it. */
+            needs_reconnect: boolean;
+            /**
+             * Format: email
+             * @description The connected Google account; null if never connected.
+             */
+            email: string | null;
+            /** Format: date-time */
+            connected_at: string | null;
         };
         Health: {
             status: string;
@@ -1527,6 +1643,13 @@ export interface components {
              * @default false
              */
             is_private: boolean;
+        };
+        /** @description PATCH /me/settings. Every field optional: the screen saves one row at a time. */
+        PatchedUserSettingsUpdateRequest: {
+            currency?: string;
+            timezone?: string | null;
+            date_format?: components["schemas"]["DateFormatEnum"];
+            theme?: components["schemas"]["ThemeEnum"];
         };
         /**
          * @description * `paid` - paid
@@ -1906,6 +2029,31 @@ export interface components {
             /** @description Largest first. */
             categories: components["schemas"]["CategorySpend"][];
         };
+        /**
+         * @description * `light` - Light
+         *     * `dark` - Dark
+         *     * `system` - System
+         * @enum {string}
+         */
+        ThemeEnum: "light" | "dark" | "system";
+        TimeZoneList: {
+            /** @description Group headings, in display order. */
+            regions: string[];
+            results: components["schemas"]["TimeZoneOption"][];
+        };
+        /** @description One row of SelectTimeZone (09 §4). */
+        TimeZoneOption: {
+            /** @description IANA name, e.g. "America/New_York". */
+            name: string;
+            /** @description The last segment, spaced: "New York". */
+            city: string;
+            /** @description The group heading this row sits under. */
+            region: string;
+            /** @description Whatever is in force now, e.g. "EDT" in summer, "EST" in winter. */
+            abbreviation: string;
+            /** @description Offset in force now. Add to UTC to get the zone's wall clock. */
+            utc_offset_minutes: number;
+        };
         TokenPair: {
             /** @description Short-lived access token (15 minutes). */
             access: string;
@@ -2040,6 +2188,20 @@ export interface components {
             readonly email_verified: boolean;
             /** @description False until the app has shown first-run onboarding; set with PATCH /me. */
             readonly has_completed_first_run: boolean;
+        };
+        /**
+         * @description The caller's display settings. Matches `UserSettings` in
+         *     mobile/src/api/types.ts, plus 09's Date Format and App theme.
+         */
+        UserSettings: {
+            /** @description Display currency; billing currencies are per row. */
+            currency: string;
+            /** @description IANA name, e.g. "America/New_York". Null until the user picks one. */
+            readonly timezone: string | null;
+            /** @description False while the server is treating the user as UTC (spec section 8). */
+            readonly timezone_set: boolean;
+            date_format: components["schemas"]["DateFormatEnum"];
+            theme: components["schemas"]["ThemeEnum"];
         };
         /** @description What the caller may do, with their role applied (a viewer may do nothing). */
         You: {
@@ -2183,6 +2345,7 @@ export interface operations {
     analytics_summary: {
         parameters: {
             query?: {
+                currency?: string;
                 /** @description * `current_month` - current_month */
                 period?: "current_month";
             };
@@ -2725,6 +2888,34 @@ export interface operations {
             };
             /** @description Conflicts with the current state. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    currencies_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrencyList"];
+                };
+            };
+            /** @description Missing, expired or invalid token. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3554,6 +3745,34 @@ export interface operations {
             };
         };
     };
+    gmail_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GmailStatus"];
+                };
+            };
+            /** @description Missing, expired or invalid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     gmail_disconnect: {
         parameters: {
             query?: never;
@@ -3866,6 +4085,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationRule"];
+                };
+            };
+            /** @description Validation failed; `error.fields` names each problem. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing, expired or invalid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    me_settings_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettings"];
+                };
+            };
+            /** @description Missing, expired or invalid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    me_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedUserSettingsUpdateRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedUserSettingsUpdateRequest"];
+                "multipart/form-data": components["schemas"]["PatchedUserSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSettings"];
                 };
             };
             /** @description Validation failed; `error.fields` names each problem. */
@@ -4569,6 +4859,34 @@ export interface operations {
             };
             /** @description Not found, or not yours. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    timezones_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeZoneList"];
+                };
+            };
+            /** @description Missing, expired or invalid token. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
