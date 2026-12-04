@@ -1,7 +1,7 @@
 ---
 status: current
 owner: Hassan
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Repo State
@@ -114,6 +114,26 @@ API sections are current, the System Design Specification has a new §0 *As Buil
 and `docs/project/` holds the submission checklist, the AI-use log and a
 retrospective draft. Also merged since `dcd2f0c` and not written up here: #212,
 #214 and #216.
+
+**Update 2026-12-04 (Chris, after merging #215), `main` at `480a458`.** This
+covers only #215 (Hassan; closes #104, and with it #98, #46, #47 and Epic #38),
+approved by Ankit and Chris on its head (`ca11a71`) with CI green there (run
+`47130705506`, started by hand because the `pull_request` trigger did not fire
+on that branch). Settings now persist: `GET`/`PATCH /me/settings` (currency, time
+zone, date format, theme), `GET /currencies`, `GET /timezones`, and an additive
+`?currency=` on `GET /analytics/summary` for the confirm sheet's preview, with
+separate `currency_unsupported` and `rate_unavailable` codes. Select Currency,
+Confirm currency change and Select Time Zone are real screens, and Profile's
+theme is applied at launch. `GET /integrations/gmail` reports connected, revoked
+or never connected, so Settings shows Reconnect (11 §2.8). Subscription Detail
+has "Split This Plan" (11 §2.6), and `mobile/src/test/smoke.test.tsx` is the 11
+§3.6 flow through the real navigator. Labels it added follow #212's Title Case.
+Figures are local runs, not re-run on `main`: 1725 backend tests at 97.74%
+coverage (PR body, 2026-11-29), and 1416 Jest tests in 61 suites on `ca11a71`
+(Hassan's merge comment). Also merged since `1c6415e` and not written up here:
+#212, #216 and #219 (#218 is the write-up for #217). Export Data, Change password
+and Delete account still have no endpoint, and the offline write queue is #213,
+still open.
 
 ## One line per area
 
