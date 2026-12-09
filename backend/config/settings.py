@@ -329,6 +329,10 @@ CELERY_BROKER_URL = REDIS_URL or "redis://localhost:6379/0"
 # nothing reads them: a verification email queued and never sent. Failures
 # are logged, not raised, the same as they would be on a worker.
 CELERY_TASK_ALWAYS_EAGER = not REDIS_URL
+# Except the Gmail scan: 25 emails and model calls take longer than the app
+# waits (15 s) or gunicorn allows (30 s), so with no worker it runs on a
+# thread beside the request, and the app polls /extractions/pending for it.
+EXTRACTION_SCAN_IN_THREAD = CELERY_TASK_ALWAYS_EAGER
 # Nothing waits on a task result, so there is no backend to keep clean.
 CELERY_RESULT_BACKEND = None
 CELERY_TASK_SERIALIZER = "json"

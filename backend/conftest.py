@@ -23,6 +23,8 @@ def pinned_settings(settings):
     # that wants the broker-down path makes .delay() raise instead.
     settings.CELERY_TASK_ALWAYS_EAGER = True
     settings.CELERY_TASK_EAGER_PROPAGATES = True
+    # The scan too, rather than on a thread the test would have to wait for.
+    settings.EXTRACTION_SCAN_IN_THREAD = False
     # Never a developer's Redis: the suite would then share rate-limit
     # counters between runs, and between itself and a running server.
     settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}

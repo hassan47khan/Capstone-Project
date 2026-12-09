@@ -44,8 +44,11 @@ TIMEOUT_SECONDS = 10
 # Narrow on purpose (11 §2.1): receipts, trials and renewals from the last
 # quarter, never the whole inbox. Promotions are left out because that is
 # where "start your free trial" adverts live, and those are not subscriptions.
+# GitHub's notifications are left out too: a repository whose issues say
+# "subscription" (this one's do) fills the 25 places before any receipt does,
+# and each costs a model call against the daily cap.
 SEARCH_QUERY = (
-    "newer_than:90d -category:promotions "
+    "newer_than:90d -category:promotions -from:notifications@github.com "
     "(subject:(receipt OR invoice OR subscription OR renewal OR renews "
     'OR "free trial" OR "trial ends" OR "your plan" OR "payment confirmation"))'
 )

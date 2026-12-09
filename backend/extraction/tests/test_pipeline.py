@@ -685,3 +685,14 @@ def test_a_distrusted_source_flags_every_field():
     assert "trial_ends_on" not in candidate.flagged  # a paid plan has none to check
     assert p.band(candidate.confidence["price"]) == "flagged"
     assert candidate.checks["distrusted"] == ["parts_disagree"]
+
+
+def test_a_stripe_receipt_that_names_only_its_billing_period_passes_the_screen():
+    # Claude Pro's receipt says neither "subscription" nor "monthly"; the
+    # period it pays for is the only sign it recurs.
+    stripe = (
+        "Receipt from Anthropic, PBC. Amount paid $20.00. Date paid Dec 1, 2026. "
+        "Claude Pro Dec 1 – Jan 1, 2027 Qty 1 $20.00."
+    )
+
+    assert p.screen(email(stripe, subject="Your receipt from Anthropic, PBC")) is None

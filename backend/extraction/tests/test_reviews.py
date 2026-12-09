@@ -506,3 +506,89 @@ def test_gmail_check_prints_counts_never_content(alex, connected, model, capsys)
     assert "Matches:   2" in out
     assert "Queued 2 for review" in out
     assert "17.99" not in out and "Hulu" not in out
+
+
+# With no worker (EXTRACTION_SCAN_IN_THREAD) ---------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_with_no_worker_the_scan_answers_at_once_and_runs_on_a_thread(
+    api, settings, connected, model
+):
+    settings.EXTRACTION_SCAN_IN_THREAD = True
+    deliver(connected, "figma-receipt")
+
+    with (
+        mock.patch("extraction.reviews.threading.Thread") as thread,
+        mock.patch("extraction.tasks.scan_inbox.delay") as delay,
+    ):
+        response = scan(api)
+
+    assert response.status_code == 202
+    delay.assert_not_called()
+    thread.return_value.start.assert_called_once()
+    assert model.calls == 0  # nothing ran inside the request
+    assert api.get(PENDING).json()["scanning"] is True
+
+    run = thread.call_args.kwargs
+    run["target"](*run["args"])
+
+    body = api.get(PENDING).json()
+    assert body["scanning"] is False
+    assert [r["fields"]["service_name"] for r in body["results"]] == ["Figma"]
+
+
+def test_a_scan_that_fails_on_its_thread_is_logged_not_raised(caplog):
+    with (
+        mock.patch("extraction.tasks.scan_inbox", side_effect=RuntimeError("boom")),
+        mock.patch("extraction.reviews.connections") as connections,
+    ):
+        reviews._scan_in_thread("anyone")
+
+    assert "Gmail scan failed" in caplog.text
+    connections.close_all.assert_called_once()
+
+
+# Screened out is not final ------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_an_email_the_screen_skipped_is_screened_again_without_a_second_record(
+    api, alex, connected, model
+):
+    deliver(connected, "amazon-order")
+    scan(api)
+
+    scan(api)
+
+    assert model.calls == 0
+    assert ExtractionAttempt.objects.filter(owner=alex).count() == 1
+
+
+@pytest.mark.django_db
+def test_an_email_an_older_screen_skipped_reaches_the_model_now(api, alex, connected, model):
+    # What a Claude Pro receipt was before the screen knew billing periods.
+    ExtractionAttempt.objects.create(
+        owner=alex,
+        message_hash=reviews.message_hash(alex, "figma-receipt"),
+        outcome=Outcome.SKIPPED,
+        called_model=False,
+    )
+    deliver(connected, "figma-receipt")
+
+    scan(api)
+
+    assert model.calls == 1
+    attempt = ExtractionAttempt.objects.get(owner=alex)
+    assert (attempt.outcome, attempt.called_model) == (Outcome.PENDING, True)
+    assert PendingExtraction.objects.filter(owner=alex).count() == 1
+
+
+@pytest.mark.django_db
+def test_an_email_the_model_turned_down_is_not_asked_about_again(api, alex, connected, model):
+    deliver(connected, "peacock-advert")
+    scan(api)
+
+    scan(api)
+
+    assert model.calls == 1

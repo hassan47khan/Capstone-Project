@@ -108,3 +108,11 @@ def test_the_suite_never_uses_a_developers_redis():
     assert settings.CACHES["default"]["BACKEND"] == (
         "django.core.cache.backends.locmem.LocMemCache"
     )
+
+
+def test_with_no_worker_the_gmail_scan_runs_on_a_thread_not_in_the_request():
+    # A scan outlasts the app's 15 s and gunicorn's 30 s, so inline it would
+    # show "Couldn't connect" while it carried on.
+    assert read_setting("EXTRACTION_SCAN_IN_THREAD", REDIS_URL="") == "True"
+    redis = "redis://localhost:6379/0"
+    assert read_setting("EXTRACTION_SCAN_IN_THREAD", REDIS_URL=redis) == "False"

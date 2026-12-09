@@ -462,3 +462,8 @@ def test_white_text_over_a_background_image_is_still_visible():
     html = '<td background="hero.png"><p style="color:#fff">Paid $15.49.</p></td>'
 
     assert gmail.html_to_text(html) == "Paid $15.49."
+
+
+def test_the_search_leaves_out_github_notifications():
+    # This repository's issues say "subscription"; they filled the 25 places.
+    assert "-from:notifications@github.com" in gmail.SEARCH_QUERY

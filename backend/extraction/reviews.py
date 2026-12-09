@@ -9,11 +9,14 @@ subscription here**: only `confirm`, the user's "Confirm and track", does.
 
 import hashlib
 import logging
+import threading
 from datetime import timedelta
 
 import httpx
 from bson import ObjectId
+from django.conf import settings
 from django.core.cache import cache
+from django.db import connections
 from django.utils import timezone
 from django_mongodb_backend import transaction
 from kombu.exceptions import OperationalError
@@ -84,6 +87,11 @@ def start_scan(user) -> dict:
     # for the same emails, and collide on the attempt rows.
     if not cache.add(_scanning_key(user), True, SCAN_SECONDS):
         return {"status": "scanning"}
+    if settings.EXTRACTION_SCAN_IN_THREAD:
+        threading.Thread(
+            target=_scan_in_thread, args=(str(user.pk),), name="gmail-scan", daemon=True
+        ).start()
+        return {"status": "scanning"}
     try:
         scan_inbox.delay(str(user.pk))
     except (OperationalError, OSError) as error:
@@ -94,6 +102,20 @@ def start_scan(user) -> dict:
             status.HTTP_503_SERVICE_UNAVAILABLE, "extraction_unavailable", UNAVAILABLE
         ) from error
     return {"status": "scanning"}
+
+
+def _scan_in_thread(user_id: str) -> None:
+    """The scan with no worker (EXTRACTION_SCAN_IN_THREAD). run_scan clears the
+    "scanning" flag however it ends; this only keeps a failure out of the
+    thread's last words and gives back the thread's database connection."""
+    from .tasks import scan_inbox
+
+    try:
+        scan_inbox(user_id)
+    except Exception:
+        logger.exception("Gmail scan failed")
+    finally:
+        connections.close_all()
 
 
 def _seconds_until_a_call_frees(user) -> int:
@@ -145,8 +167,9 @@ def _scan(user, *, transport) -> int:
     found = 0
     for message_id in ids:
         digest = message_hash(user, message_id)
-        if ExtractionAttempt.objects.filter(owner=user, message_hash=digest).exists():
-            continue  # seen before: confirmed, discarded, skipped or already waiting
+        seen = ExtractionAttempt.objects.filter(owner=user, message_hash=digest).first()
+        if seen is not None and not _screened_out(seen):
+            continue  # seen before: confirmed, discarded, judged or already waiting
         if not circuit.under_cap(user) or not circuit.available():
             break  # left unrecorded, so a later scan picks it up
         try:
@@ -161,8 +184,11 @@ def _scan(user, *, transport) -> int:
             suspicion=email.suspicion,
         )
         if pipeline.screen(source):
-            _attempt(user, digest, Outcome.SKIPPED, called_model=False)
+            if seen is None:
+                _attempt(user, digest, Outcome.SKIPPED, called_model=False)
             continue
+        if seen is not None:
+            seen.delete()  # the screen has since changed; this one goes to the model
         try:
             reply = circuit.guarded(lambda s=source: llm.read_email(s, transport=transport))
         except llm.LLMUnavailable:
@@ -184,6 +210,13 @@ def _scan(user, *, transport) -> int:
         _queue(user, digest, email, candidate)
         found += 1
     return found
+
+
+def _screened_out(attempt: ExtractionAttempt) -> bool:
+    """Skipped by the screen alone, so no model ever judged it. Screened again on
+    every scan: it costs one Gmail read, and a screen that has learned a new
+    signal (a Stripe receipt's billing period) then reaches emails it missed."""
+    return attempt.outcome == Outcome.SKIPPED and not attempt.called_model
 
 
 def _attempt(user, digest: str, outcome: str, *, called_model: bool) -> None:
