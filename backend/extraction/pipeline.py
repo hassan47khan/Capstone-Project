@@ -145,6 +145,11 @@ _FOREIGN = frozenset(
 _SUBSCRIPTION_SIGNAL = re.compile(
     r"subscri|renew|membership|\btrial\b|\bplan\b|per (month|year|week)|monthly|annual|yearly"
     r"|/mo\b|/yr\b|billed|recurring"
+    # A Stripe receipt (Claude Pro, for one) names none of the above, only the
+    # period it pays for: "billing period", or a range such as "dec 1 - jan 1".
+    r"|billing period"
+    r"|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}(, \d{4})? ?- ?"
+    r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}\b"
 )
 
 NOT_ENGLISH = "not_english"
