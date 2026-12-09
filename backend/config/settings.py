@@ -405,10 +405,15 @@ CELERY_BEAT_SCHEDULE = {
 # a developer's .env.
 #
 # Resend's SMTP service takes the literal username "resend" and the API key
-# as the password, and 587 is its STARTTLS port
-# (https://resend.com/docs/send-with-smtp). That fits MAILERS as Django 6.1
-# ships it, so SubTrak needs no email backend of its own. The timeout is
-# section 12's budget for one send; phase 2 adds the two retries.
+# as the password (https://resend.com/docs/send-with-smtp). That fits MAILERS
+# as Django 6.1 ships it, so SubTrak needs no email backend of its own. The
+# timeout is section 12's budget for one send; phase 2 adds the two retries.
+#
+# The port is 2587, Resend's alternate STARTTLS port, not the usual 587:
+# Render's free web services block outbound 25, 465 and 587, so on the
+# deployed API every send to 587 timed out and registration returned a 500.
+# RESEND_SMTP_PORT overrides it (587 works anywhere those ports are open).
+RESEND_SMTP_PORT = int(os.environ.get("RESEND_SMTP_PORT", "2587"))
 
 MAILERS = {
     "default": (
@@ -416,7 +421,7 @@ MAILERS = {
             "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
             "OPTIONS": {
                 "host": "smtp.resend.com",
-                "port": 587,
+                "port": RESEND_SMTP_PORT,
                 "username": "resend",
                 "password": RESEND_API_KEY,
                 "use_tls": True,

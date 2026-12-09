@@ -111,9 +111,19 @@ def test_mail_goes_through_resend_once_a_key_is_configured():
     # key as the password (https://resend.com/docs/send-with-smtp).
     assert read_setting(f"{options}['username']", RESEND_API_KEY="re_test") == "'resend'"
     assert read_setting(f"{options}['password'] == 're_test'", RESEND_API_KEY="re_test") == "True"
-    # 587 is STARTTLS, so use_tls rather than use_ssl.
-    assert read_setting(f"{options}['port']", RESEND_API_KEY="re_test") == "587"
+    # 2587 is STARTTLS, so use_tls rather than use_ssl.
+    assert read_setting(f"{options}['port']", RESEND_API_KEY="re_test") == "2587"
     assert read_setting(f"{options}['use_tls']", RESEND_API_KEY="re_test") == "True"
+
+
+def test_the_smtp_port_avoids_the_ones_render_free_blocks_unless_overridden():
+    # Render's free web services block outbound 25, 465 and 587.
+    options = "MAILERS['default']['OPTIONS']"
+    assert read_setting(f"{options}['port']", RESEND_API_KEY="re_test") not in {"25", "465", "587"}
+    assert (
+        read_setting(f"{options}['port']", RESEND_API_KEY="re_test", RESEND_SMTP_PORT="587")
+        == "587"
+    )
 
 
 def test_a_send_gives_up_after_the_five_seconds_section_12_allows_it():

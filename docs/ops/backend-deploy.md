@@ -82,6 +82,7 @@ Everything the settings read. `—` means Render or the Blueprint supplies it.
 | `REDIS_URL` | — | — | From `subtrak-redis`. |
 | `RESEND_API_KEY` | **ask** | **ask** | Email. Unset falls back to the console, so no mail is sent. |
 | `DJANGO_DEFAULT_FROM_EMAIL` | **ask** | **ask** | Must be on a domain verified in Resend, or `onboarding@resend.dev`. |
+| `RESEND_SMTP_PORT` | optional | optional | Defaults to `2587`. Render's free web services block outbound 25, 465 and 587, where a send times out and registration returns a 500. |
 | `SUBTRAK_PUBLIC_BASE_URL` | optional | — | Defaults to the service's `onrender.com` URL. Set it for a custom domain. |
 | `SUBTRAK_APP_LINK_PREFIX` | optional | — | `subtrak://` by default. |
 | `EXPO_ACCESS_TOKEN` | **ask** | **ask** | Only with enhanced push security on; otherwise leave empty. |
