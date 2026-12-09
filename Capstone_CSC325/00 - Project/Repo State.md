@@ -1,7 +1,7 @@
 ---
 status: current
 owner: Hassan
-updated: 2026-12-04
+updated: 2026-12-09
 ---
 
 # Repo State
@@ -134,6 +134,30 @@ coverage (PR body, 2026-11-29), and 1416 Jest tests in 61 suites on `ca11a71`
 #212, #216 and #219 (#218 is the write-up for #217). Export Data, Change password
 and Delete account still have no endpoint, and the offline write queue is #213,
 still open.
+
+**Update 2026-12-09 (Hassan, after merging #221), `main` at `56ca850`.** This
+covers only #221 (Hassan), merged at `3a2a6bb` with no approving review, through
+the `hassan47khan` bypass. Two fixes for the Render deploy. Verification email
+goes to Resend on port **2587**, not 587: Render's free web services block
+outbound 25, 465 and 587, so every send timed out and, with Celery running eagerly
+(no `REDIS_URL`), its retries outlasted gunicorn's 30 s and `POST
+/auth/register` and `/auth/resend-verification` returned 500. The port is
+`RESEND_SMTP_PORT` (default 2587), documented in `backend/.env.example` and
+`docs/ops/backend-deploy.md`. The mobile `EXPO_PUBLIC_API_URL` is back to
+`https://subtrak.onrender.com/api/v1`; `76e601f` (pushed straight to `main`) had
+dropped `/api/v1`, so every request from the app 404'd. CI on the PR head failed
+one Jest test, `Settings root (09 §1) › saves a new date format inline` (label
+still "Oct 3, 2026", run `48236386861`); the same suite passed on `main` at
+`3a2a6bb` (run `48236689634`: 1933 backend tests, 1521 Jest tests in 64 suites),
+so it looks flaky, not fixed. Checked by hand on a phone against Render on
+2026-12-09: sign-up email arrives, and Gmail connects through a dev build (not
+Expo Go, which cannot receive `subtrak://gmail-callback`). Still open on Render:
+`/api/v1/health/` reports `redis: down`, so there is no worker, and an inbox scan
+runs inside its request and took 16 s against the app's 15 s timeout, so the app
+says "Couldn't connect to Gmail" though the scan finished. Render's access log is
+on despite the runbook, so callback URLs with the OAuth `code` reach the logs.
+Also on `main` since `480a458` and not written up here: #213 and #219, and
+`083d486`, a direct push that set the same API URL and reflowed the table below.
 
 ## One line per area
 
