@@ -7,6 +7,7 @@ import type { HistoryEvent } from './api';
 import {
   buildPriceSeries,
   compareDecimal,
+  dateOf,
   daysBetween,
   describePriceHistory,
   formatMonthYear,
@@ -15,7 +16,7 @@ import {
   normalizeDecimal,
   priceLevels,
 } from './priceHistory';
-import { utcToday } from './today';
+import { localToday } from './today';
 
 // A price_change event, for building histories in tests.
 const change = (at: string, from: string | null, to: string): HistoryEvent => ({
@@ -97,16 +98,20 @@ describe('buildPriceSeries', () => {
     expect(series.steps).toEqual([]);
   });
 
-  it('a change late in the day (UTC) is inside the window when today is UTC', () => {
-    // 02:00 UTC on Oct 23 is still Oct 22 in the Americas. The chart's "today"
-    // must come from the same clock as the event, or the change drops out.
-    const history = [change('2026-10-23T02:00:00Z', '13.99', '15.49')];
-    const today = utcToday(new Date('2026-10-23T02:30:00Z'));
+  it('a change made this evening is dated today, not the UTC tomorrow', () => {
+    // 9 PM here, whatever zone the tests run in: already Oct 23 in UTC for
+    // anyone in the Americas.
+    const evening = new Date(2026, 9, 22, 21, 0);
+    const history = [change(evening.toISOString(), '13.99', '15.49')];
 
-    expect(today).toBe('2026-10-23');
-    expect(build(history, '15.49', today).steps).toEqual([
-      { date: '2026-10-23', price: '15.49', currency: 'USD' },
+    expect(build(history, '15.49', localToday(evening)).steps).toEqual([
+      { date: '2026-10-22', price: '15.49', currency: 'USD' },
     ]);
+  });
+
+  it('a day somebody chose, sent as midnight UTC, is that day in every zone', () => {
+    expect(dateOf('2026-10-01T00:00:00Z')).toBe('2026-10-01');
+    expect(dateOf('2026-10-01T00:00:00.000000Z')).toBe('2026-10-01');
   });
 
   it("without a 'created' event, starts from the first change's old price", () => {

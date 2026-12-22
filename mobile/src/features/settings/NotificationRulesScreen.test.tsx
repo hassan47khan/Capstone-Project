@@ -264,6 +264,19 @@ describe('saving (09 §8: optimistic)', () => {
     expect(notificationRulesFor(ALEX)[field]).toBe(next);
   });
 
+  it('hides subscription names in push, and says what that does (spec §11)', async () => {
+    await renderLoaded();
+    const row = await screen.findByTestId('rules-hide-names');
+    expect(row).not.toBeChecked();
+    expect(screen.getByText(RULES_COPY.hideNamesHint)).toBeOnTheScreen();
+
+    await fireEvent.press(row);
+
+    expect(screen.getByTestId('rules-hide-names')).toBeChecked();
+    await waitFor(() => expect(notificationRulesFor(ALEX).hide_names_in_push).toBe(true));
+    await settle();
+  });
+
   it('saves the days before a reminder with the stepper', async () => {
     await renderLoaded();
 

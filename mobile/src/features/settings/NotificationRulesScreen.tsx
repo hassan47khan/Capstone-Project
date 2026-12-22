@@ -3,7 +3,8 @@
  * Reached only from the Settings Notifications row, as a modal (03 §1).
  *
  * Groups (09 §5)
- *   Billing reminders  days before (1–30), reminder time, push, email
+ *   Billing reminders  days before (1–30), reminder time, push, email,
+ *                      hide names in push (spec §11)
  *   Price changes      alert on any change
  *   Summaries          weekly, monthly, delivery day (hidden while monthly is off)
  *   Trials             days before a trial ends (1–14)
@@ -61,6 +62,8 @@ export const RULES_COPY = {
   reminderTime: 'Reminder Time',
   push: 'Send via Push',
   email: 'Send via Email',
+  hideNames: 'Hide Names in Push',
+  hideNamesHint: 'Keeps them off your lock screen.',
   priceChanges: 'Price Changes',
   anyChange: 'Alert on Any Change',
   summaries: 'Summaries',
@@ -285,6 +288,15 @@ function RulesForm({
           onValueChange={(on) => set({ send_email: on })}
           testID="rules-email"
         />
+        {/* Spec §11: the lock screen shouldn't have to say what you subscribe to. */}
+        <SettingsRow
+          variant="toggle"
+          label={RULES_COPY.hideNames}
+          description={RULES_COPY.hideNamesHint}
+          value={rules.hide_names_in_push}
+          onValueChange={(on) => set({ hide_names_in_push: on })}
+          testID="rules-hide-names"
+        />
       </GroupedList>
 
       {timeOpen ? (
@@ -353,7 +365,7 @@ function RulesForm({
 
 // Group headers straight away, rows as placeholders (09 §8).
 const SKELETON_GROUPS = [
-  [RULES_COPY.billing, 4],
+  [RULES_COPY.billing, 5],
   [RULES_COPY.priceChanges, 1],
   [RULES_COPY.summaries, 2],
   [RULES_COPY.trials, 1],

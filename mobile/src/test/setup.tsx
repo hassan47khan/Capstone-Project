@@ -19,6 +19,7 @@ import { onlineManager } from '@tanstack/react-query';
 
 import { resetDisplayDateFormat } from '@/api/format';
 
+import { resetExportMock } from './exportMock';
 import { resetPushMock } from './pushMock';
 import { server } from './server';
 import { resetMockState } from './routes';
@@ -121,6 +122,16 @@ jest.mock('expo-constants', () => ({
   },
 }));
 
+/** Files and the share sheet are native; exportMock.ts keeps what was shared. */
+jest.mock('expo-file-system', () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('./exportMock').mockFileSystemModule(),
+);
+jest.mock('expo-sharing', () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('./exportMock').mockSharingModule(),
+);
+
 // NetInfo has native code; its own mock reports a connected phone.
 jest.mock('@react-native-community/netinfo', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -176,6 +187,7 @@ beforeAll(() => {
 afterEach(() => {
   server.resetHandlers();
   resetMockState();
+  resetExportMock();
   resetPushMock();
   // The display date format is module state (src/api/format.ts says why), so a
   // test that changed it must not hand it on.

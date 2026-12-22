@@ -6,14 +6,15 @@
  * No money math: prices stay decimal strings. We only ever ask "which price
  * is higher?", and answer it by comparing the digits as text.
  *
- * Dates: event times are UTC instants, so `today` must be a UTC date too
- * (see utcToday in today.ts). Mixing in the phone's local date would push a
- * change made late in the evening outside the window.
+ * Dates: an event's day is the user's own (see dateOf), so `today` must be the
+ * phone's date too (localToday). Mixing in a UTC date would date a change made
+ * this evening tomorrow, or push it outside the window.
  */
 import { formatDateSpoken, formatMoney } from '@/api/format';
 import type { CurrencyCode, DateOnly, MoneyString } from '@/api/types';
 
 import type { HistoryEvent, HistoryValue } from './api';
+import { localToday } from './today';
 
 // The chart shows the last 12 months (07 §4).
 export const CHART_MONTHS = 12;
@@ -69,9 +70,16 @@ export function compareDecimal(a: MoneyString, b: MoneyString): number {
 
 // --- Calendar dates ---------------------------------------------------------
 
-// "2026-10-01T00:00:00Z" -> "2026-10-01". The server records events in UTC.
+/**
+ * The day an event happened, the same rule as the server's `event_day`
+ * (backend/core/clock.py). Exactly midnight UTC is a calendar day somebody
+ * chose ("the price changes on Oct 1"), and is that day everywhere. Any other
+ * time is a moment, and falls on the phone's own day: 9 PM on Oct 22 in New
+ * York is already Oct 23 in UTC, but not to the person who made the change.
+ */
 export function dateOf(instant: string): DateOnly {
-  return instant.slice(0, 10);
+  if (/T00:00:00(\.0+)?(Z|\+00:00)$/.test(instant)) return instant.slice(0, 10);
+  return localToday(new Date(instant));
 }
 
 // "2026-10-01" -> { year: 2026, month: 10, day: 1 }
@@ -178,7 +186,7 @@ type Price = { price: MoneyString; currency: CurrencyCode };
  * @param current    today's billing price and currency, used when the history
  *                   has no prices, and for prices that don't record a currency
  * @param startDate  the subscription's start_date, used if there's no `created` event
- * @param today      today's date in UTC, the same clock as the events
+ * @param today      today's date on this phone, the same clock as dateOf
  */
 export function buildPriceSeries(
   history: HistoryEvent[],

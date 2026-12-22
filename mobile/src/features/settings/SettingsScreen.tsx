@@ -4,7 +4,8 @@
  * Groups (09 §1)
  *   Display        Currency ("USD ($)"), Time Zone, Date Format
  *   Notifications  one row into Notification Rules: no inline toggles
- *   Account        Profile ({display name}), Sign Out (confirm sheet)
+ *   Account        Profile ({display name}), Export Data (ExportSheet), Sign Out
+ *                  (confirm sheet, which warns about unsent offline saves, 09 §7)
  *   Connections    Shared plans, Connected email (11 §2.3, §2.6; Chris's screens),
  *                  Family (handoff 10)
  *   Developer      the component gallery, dev builds only
@@ -21,8 +22,7 @@
  * Rules row, because there is nothing to confirm and nothing to convert. The
  * other two open their own screens, Currency via a confirm sheet (09 §3).
  *
- * Not yet (no endpoint): Export Data (needs an export endpoint) and
- * Help & Support (no link chosen).
+ * Not yet: Help & Support (no link chosen).
  *
  * The title is Header's 20pt, not 09's display.md: 03 §4 normalizes every header
  * to 20, measured on the Settings frames.
@@ -53,8 +53,11 @@ import {
   getGmailStatus,
   type GmailStatus,
 } from '@/features/extraction/api';
+import { useOutboxEntries } from '@/features/subscriptions/outbox';
 import { useSession } from '@/session/SessionContext';
 import { makeStyles, sizes, spacing, useTheme } from '@/theme';
+
+import { ExportSheet } from './ExportSheet';
 
 export const SETTINGS_COPY = {
   title: 'Settings',
@@ -70,6 +73,8 @@ export const SETTINGS_COPY = {
   saveFailed: "Couldn't save. Try again.",
   notificationRules: 'Notifications',
   profile: 'Profile',
+  exportData: 'Export Data',
+  exportTypes: 'CSV / JSON',
   signOut: 'Sign Out',
   sharedPlans: 'Shared Plans',
   family: 'Family',
@@ -81,6 +86,9 @@ export const SETTINGS_COPY = {
   gallery: 'Component Gallery',
   signOutTitle: 'Sign Out?',
   signOutMessage: 'You can sign back in anytime.',
+  // 09 §7. They stay on this phone and go out at this account's next log in.
+  signOutUnsent:
+    "You have unsaved changes. Sign out anyway? They'll be sent the next time you log in here.",
   signOutConfirm: 'Sign Out',
 } as const;
 
@@ -142,6 +150,8 @@ export function SettingsScreen() {
   const toast = useToast();
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const unsent = useOutboxEntries().length > 0;
 
   // The same query as Home, so this is usually cached already.
   const profile = useQuery({
@@ -235,6 +245,12 @@ export function SettingsScreen() {
           testID="settings-profile"
         />
         <SettingsRow
+          label={SETTINGS_COPY.exportData}
+          value={SETTINGS_COPY.exportTypes}
+          onPress={() => setExportOpen(true)}
+          testID="settings-export"
+        />
+        <SettingsRow
           variant="destructive"
           label={SETTINGS_COPY.signOut}
           onPress={() => setConfirmSignOut(true)}
@@ -283,10 +299,12 @@ export function SettingsScreen() {
         />
       ) : null}
 
+      <ExportSheet visible={exportOpen} onClose={() => setExportOpen(false)} />
+
       <ConfirmSheet
         visible={confirmSignOut}
         title={SETTINGS_COPY.signOutTitle}
-        message={SETTINGS_COPY.signOutMessage}
+        message={unsent ? SETTINGS_COPY.signOutUnsent : SETTINGS_COPY.signOutMessage}
         confirmLabel={SETTINGS_COPY.signOutConfirm}
         onConfirm={() => {
           setConfirmSignOut(false);

@@ -13,6 +13,7 @@ export const DEFAULT_NOTIFICATION_RULES: NotificationRules = {
   reminder_time: '09:00:00',
   send_push: true,
   send_email: false,
+  hide_names_in_push: false,
   alert_on_any_price_change: true,
   price_alert_threshold: null,
   weekly_summary_enabled: false,

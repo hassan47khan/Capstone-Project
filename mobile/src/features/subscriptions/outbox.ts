@@ -345,6 +345,33 @@ export function releaseOwner(): Promise<void> {
   });
 }
 
+/**
+ * The account was deleted: deletes its queue from the phone too, so no Add
+ * typed into it outlives it. Best effort: a leftover is never sent, because
+ * only this user's own sign-in could send it.
+ */
+export function forgetOutbox(): Promise<void> {
+  return serial(async () => {
+    const forOwner = owner;
+    if (!forOwner) return;
+    try {
+      const keys = await readKeys(forOwner).catch((error: unknown) => {
+        if (error instanceof CorruptList) return error.keys;
+        throw error;
+      });
+      for (const key of keys) await SecureStore.deleteItemAsync(entryKey(forOwner, key));
+      await SecureStore.deleteItemAsync(listKey(forOwner));
+      await SecureStore.deleteItemAsync(corruptKey(forOwner));
+    } catch {
+      // see above
+    }
+    entries = [];
+    unconfirmedKeys = [];
+    fixDraft = null;
+    emit();
+  });
+}
+
 // --- Queueing -----------------------------------------------------------------
 
 /**

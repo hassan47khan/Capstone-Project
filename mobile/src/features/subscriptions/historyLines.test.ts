@@ -121,9 +121,9 @@ describe('describeEvent (07 §6)', () => {
     expect(line.text).toBe('Marked as cancelled');
   });
 
-  it('dates come from the UTC day, whatever the time or microseconds', () => {
+  it('dates come from the day it was here, whatever the time', () => {
     const line = describeEvent(
-      event({ occurred_at: '2026-10-01T23:59:59.123456Z' }),
+      event({ occurred_at: new Date(2026, 9, 1, 23, 59, 59).toISOString() }),
       'USD',
     );
     expect(line.date).toBe('Oct 1, 2026');

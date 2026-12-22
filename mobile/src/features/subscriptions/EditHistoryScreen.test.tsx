@@ -23,8 +23,9 @@ import { EditSubscriptionScreen } from './EditSubscriptionScreen';
 import { SubscriptionDetailScreen } from './SubscriptionDetailScreen';
 
 jest.mock('./today', () => ({
-  localToday: () => '2026-10-23',
-  utcToday: () => '2026-10-23',
+  // A given moment keeps its real day; only \"now\" is pinned.
+  localToday: (at?: Date) =>
+    at ? jest.requireActual('./today').localToday(at) : '2026-10-23',
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

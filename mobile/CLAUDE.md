@@ -178,12 +178,9 @@ the AI screens, Family — so treat `docs/handoff/*`'s Definition-of-done lists
 as the live record of what is finished and what is not. What is still missing
 for a reason:
 
-- **Export Data, Change password, Delete account** (`09 §6`): no endpoints
-  exist, so there is nothing for a screen to call.
 - **Help & Support** (`09 §1`): no support link has been chosen.
 - **Haptic feedback** (`09 §6`): nothing in the app vibrates yet, and a toggle
   that does nothing is worse than no toggle.
-- **The offline write queue** (`11 §3.4`): in review, not merged.
 - **Family settings and Currency & billing** (`10 §3.2`, `§3.7`): `10` is a
   stretch goal its own spec recommends cutting.
 

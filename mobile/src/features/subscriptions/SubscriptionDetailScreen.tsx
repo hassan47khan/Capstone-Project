@@ -60,7 +60,7 @@ import { PriceHistoryChart } from './PriceHistoryChart';
 import { CancelSubscriptionSheet } from './CancelSubscriptionSheet';
 import { DeleteSubscriptionSheet } from './DeleteSubscriptionSheet';
 import { buildPriceSeries, describePriceHistory } from './priceHistory';
-import { utcToday } from './today';
+import { localToday } from './today';
 
 export const DETAIL_COPY = {
   title: 'Subscription Detail',
@@ -155,7 +155,7 @@ export function SubscriptionDetailScreen() {
     sub.history,
     { price: sub.billing_price, currency: sub.billing_currency },
     sub.start_date,
-    utcToday(),
+    localToday(),
   );
 
   return (
