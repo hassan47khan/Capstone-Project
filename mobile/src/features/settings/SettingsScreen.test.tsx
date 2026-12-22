@@ -3,11 +3,17 @@
  */
 import { NavigationContainer, useRoute } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { http, HttpResponse } from 'msw';
 import { Text } from 'react-native';
 
 import { SessionProvider } from '@/session/SessionContext';
+import type { SubscriptionInput } from '@/features/subscriptions/api';
+import {
+  confirmOwner,
+  enqueueAdd,
+  resetOutboxForTests,
+} from '@/features/subscriptions/outbox';
 import { tokenStore } from '@/session/tokenStore';
 import { MOCK_EMAILS, mockSettings } from '@/test/fixtures';
 import { createTestQueryClient, renderWithProviders } from '@/test/render';
@@ -284,6 +290,17 @@ describe('when the values fail to load (09 §8)', () => {
   });
 });
 
+describe('Export Data (09 §1)', () => {
+  it('opens the CSV / JSON sheet', async () => {
+    await renderSettings();
+    expect(screen.getByTestId('settings-export').props.accessibilityLabel).toBe(
+      'Export Data, CSV / JSON',
+    );
+    await fireEvent.press(screen.getByTestId('settings-export'));
+    expect(await screen.findByTestId('export-csv')).toBeOnTheScreen();
+  });
+});
+
 describe('Sign Out (09 §1)', () => {
   it('is the red destructive row, and asks first', async () => {
     await renderSettings();
@@ -293,6 +310,21 @@ describe('Sign Out (09 §1)', () => {
     const sheet = await screen.findByTestId('sign-out-sheet');
     expect(within(sheet).getByText(SETTINGS_COPY.signOutTitle)).toBeOnTheScreen();
     expect(await tokenStore.getRefreshToken()).toBeTruthy();
+  });
+
+  it('warns when saves made offline are still waiting (09 §7)', async () => {
+    await renderSettings();
+    await act(async () => {
+      await confirmOwner('u1');
+      await enqueueAdd({ name: 'Queued' } as SubscriptionInput, 'k1');
+    });
+    await fireEvent.press(screen.getByTestId('settings-sign-out'));
+
+    const sheet = await screen.findByTestId('sign-out-sheet');
+    expect(
+      within(sheet).getByText(/You have unsaved changes\. Sign out anyway\?/),
+    ).toBeOnTheScreen();
+    await act(async () => resetOutboxForTests());
   });
 
   it('Cancel keeps you signed in', async () => {

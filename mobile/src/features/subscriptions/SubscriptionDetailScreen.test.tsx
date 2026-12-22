@@ -38,8 +38,9 @@ import { DETAIL_COPY, SubscriptionDetailScreen } from './SubscriptionDetailScree
 
 // A fixed "today", so the 12-month chart window never drifts as time passes.
 jest.mock('./today', () => ({
-  localToday: () => '2026-10-23',
-  utcToday: () => '2026-10-23',
+  // A given moment keeps its real day; only \"now\" is pinned.
+  localToday: (at?: Date) =>
+    at ? jest.requireActual('./today').localToday(at) : '2026-10-23',
 }));
 
 // Loosely typed: the stub stands in for any route the screen opens.

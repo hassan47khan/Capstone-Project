@@ -605,7 +605,8 @@ paths:
         Higher than expected: the subscription takes the new price and, if the
         notification rules want it, a price-increase alert goes out. Lower: the
         new price, silently. Editing the price directly never alerts.
-        409 `charge_already_confirmed`.
+        409 `charge_already_confirmed`. 403 `family_cannot_edit` for a different
+        amount, because that changes the price; confirming as expected is allowed.
       parameters:
       - in: path
         name: charge_id
@@ -646,6 +647,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Missing, expired or invalid token.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not allowed.
         '404':
           content:
             application/json:
@@ -1624,6 +1631,100 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Missing, expired or invalid token.
+  /api/v1/me/delete:
+    post:
+      operationId: me_delete
+      description: |-
+        Delete the account and everything in it, for good (09 §6). A POST,
+        because it needs a body and DELETE bodies get dropped along the way.
+
+        400 `password_incorrect`. 409 `last_admin`: make someone else the
+        family's admin first.
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountDeleteRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AccountDeleteRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AccountDeleteRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: Done; no body.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Validation failed; `error.fields` names each problem.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Missing, expired or invalid token.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Conflicts with the current state.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Throttled. Retry after the `Retry-After` header.
+  /api/v1/me/export:
+    get:
+      operationId: me_export
+      description: |-
+        The caller's data as a file to save (09 §6): `csv` is one row per
+        subscription, `json` is everything the account holds.
+      parameters:
+      - in: query
+        name: type
+        schema:
+          enum:
+          - csv
+          - json
+          type: string
+          default: csv
+          minLength: 1
+        description: |-
+          * `csv` - csv
+          * `json` - json
+      tags:
+      - me
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Export'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Validation failed; `error.fields` names each problem.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Missing, expired or invalid token.
   /api/v1/me/notification-rules:
     get:
       operationId: notification_rules_retrieve
@@ -1682,6 +1783,53 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Missing, expired or invalid token.
+  /api/v1/me/password:
+    post:
+      operationId: me_password_change
+      description: |-
+        Change the password (09 §6). Every other session ends; the new tokens
+        keep this one. 400 `password_incorrect` for a wrong current password.
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Validation failed; `error.fields` names each problem.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Missing, expired or invalid token.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Throttled. Retry after the `Retry-After` header.
   /api/v1/me/settings:
     get:
       operationId: me_settings_retrieve
@@ -1892,6 +2040,7 @@ paths:
         `paid: false`. Returns the updated plan.
 
         409 `owner_share`: the owner's own share is always paid.
+        403 `family_cannot_edit`.
       parameters:
       - in: path
         name: payment_id
@@ -1937,6 +2086,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Missing, expired or invalid token.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not allowed.
         '404':
           content:
             application/json:
@@ -1957,6 +2112,7 @@ paths:
         address, otherwise the client opens the share sheet with `message`.
 
         409 `already_paid`. 429 `throttled`: one reminder per 24 hours.
+        403 `family_cannot_edit`.
       parameters:
       - in: path
         name: payment_id
@@ -1985,6 +2141,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
           description: Missing, expired or invalid token.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not allowed.
         '404':
           content:
             application/json:
@@ -2472,6 +2634,16 @@ paths:
           description: Not found, or not yours.
 components:
   schemas:
+    AccountDeleteRequest:
+      type: object
+      description: POST /me/delete.
+      properties:
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - password
     AtRisk:
       type: object
       properties:
@@ -2778,6 +2950,22 @@ components:
         * `category_change` - category_change
         * `cycle_change` - cycle_change
         * `cancelled` - cancelled
+    Export:
+      type: object
+      properties:
+        filename:
+          type: string
+          description: e.g. subtrak-export-2026-10-01.csv
+        mime_type:
+          type: string
+          description: text/csv or application/json
+        content:
+          type: string
+          description: The whole file, as UTF-8 text.
+      required:
+      - content
+      - filename
+      - mime_type
     ExtractedFields:
       type: object
       description: Every value is null when it was not found in the email (the grounding
@@ -3548,11 +3736,13 @@ components:
       - trial_ending
       - renewal
       - price_increase
+      - summary
       type: string
       description: |-
         * `trial_ending` - Trial Ending
         * `renewal` - Renewal
         * `price_increase` - Price Increase
+        * `summary` - Summary
     NotificationList:
       type: object
       properties:
@@ -3586,6 +3776,9 @@ components:
           type: boolean
         send_email:
           type: boolean
+        hide_names_in_push:
+          type: boolean
+          description: Push says what kind of alert it is, not which subscription.
         alert_on_any_price_change:
           type: boolean
         price_alert_threshold:
@@ -3610,6 +3803,7 @@ components:
       required:
       - alert_on_any_price_change
       - days_before_reminder
+      - hide_names_in_push
       - monthly_report_enabled
       - price_alert_threshold
       - reminder_time
@@ -3667,6 +3861,21 @@ components:
       - position
       - share
       - status
+    PasswordChangeRequest:
+      type: object
+      description: POST /me/password.
+      properties:
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 128
+        new_password:
+          type: string
+          minLength: 8
+          maxLength: 128
+      required:
+      - current_password
+      - new_password
     PasswordResetConfirmRequest:
       type: object
       properties:
@@ -3733,6 +3942,9 @@ components:
           type: boolean
         send_email:
           type: boolean
+        hide_names_in_push:
+          type: boolean
+          description: Push says what kind of alert it is, not which subscription.
         alert_on_any_price_change:
           type: boolean
         price_alert_threshold:

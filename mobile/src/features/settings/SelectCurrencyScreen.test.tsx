@@ -45,8 +45,11 @@ const SETTINGS_URL = '*/me/settings';
 // The fixtures' rates are dated SEED_TODAY, so "today" is pinned there: left
 // on the real clock, every test below would run against a months-old rate.
 jest.mock('@/features/subscriptions/today', () => ({
-  localToday: () => '2026-10-01',
-  utcToday: () => '2026-10-01',
+  // A given moment keeps its real day; only \"now\" is pinned.
+  localToday: (at?: Date) =>
+    at
+      ? jest.requireActual('@/features/subscriptions/today').localToday(at)
+      : '2026-10-01',
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

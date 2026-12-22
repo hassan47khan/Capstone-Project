@@ -127,12 +127,27 @@ describe('Profile & Account (09 §6)', () => {
     expect(screen.queryByTestId('profile-account-screen')).not.toBeOnTheScreen();
   });
 
-  it('has My Profile, App Preferences and Data, in that order, as headings', async () => {
+  it.each([
+    ['profile-export', 'export-sheet'],
+    ['profile-change-password', 'password-sheet'],
+    ['profile-delete-account', 'delete-account-sheet'],
+  ])('%s opens %s', async (row, sheet) => {
+    await renderProfile();
+    await fireEvent.press(screen.getByTestId(row));
+    expect(await screen.findByTestId(sheet)).toBeOnTheScreen();
+  });
+
+  it('has My Profile, App Preferences, Data and Account Security, in that order, as headings', async () => {
     await renderProfile();
     const headings = screen
       .getAllByRole('header')
       .map((heading) => heading.props.accessibilityLabel ?? heading.props.children);
-    const groups = [PROFILE_COPY.myProfile, PROFILE_COPY.preferences, PROFILE_COPY.data];
+    const groups = [
+      PROFILE_COPY.myProfile,
+      PROFILE_COPY.preferences,
+      PROFILE_COPY.data,
+      PROFILE_COPY.security,
+    ];
     const positions = groups.map((group) =>
       headings.findIndex((text) => String(text).toLowerCase() === group.toLowerCase()),
     );

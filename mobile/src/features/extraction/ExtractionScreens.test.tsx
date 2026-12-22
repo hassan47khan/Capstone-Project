@@ -93,6 +93,14 @@ beforeEach(async () => {
 });
 
 describe('Connect Email (11 §2.3)', () => {
+  it('says which AI provider reads the emails, before connecting (spec §11)', async () => {
+    await renderScreen('ConnectEmail');
+    expect(await screen.findByTestId('connect-ai-disclosure')).toHaveTextContent(
+      /sent to our AI provider, Anthropic/,
+    );
+    expect(screen.getByTestId('connect-gmail')).toBeOnTheScreen();
+  });
+
   it('us9_connect_gmail_scans_and_lists_what_it_found_for_review', async () => {
     authorize.mockResolvedValue(GRANTED);
     await renderScreen('ConnectEmail');

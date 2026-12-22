@@ -14,7 +14,7 @@ from bson import ObjectId
 from django.utils import timezone
 from django_mongodb_backend import transaction
 
-from core.clock import latest_today, today_for
+from core.clock import event_day, latest_today, today_for, zone_for
 from notifications.scheduling import reschedule_for_subscription
 
 from .models import Charge, FxRate, PriceHistoryEvent, Subscription
@@ -58,7 +58,7 @@ def refresh_next_bill_date(sub: Subscription, *, today: date) -> None:
         sub.next_bill_date = None
         return
     initial, changes = cycle_timeline(sub)
-    sub.next_bill_date = next_bill_date(sub.start_date, initial, changes, today=today)
+    sub.next_bill_date = next_bill_date(sub.first_bill_on, initial, changes, today=today)
 
 
 @transaction.atomic
@@ -153,7 +153,7 @@ def soft_delete(sub: Subscription) -> Subscription:
         sub.status = Status.DELETED
         sub.next_bill_date = None
         sub.save()
-        reschedule_for_subscription(sub, today=timezone.localdate())
+        reschedule_for_subscription(sub, today=today_for(sub.owner))
     return sub
 
 
@@ -168,22 +168,55 @@ def restore(sub: Subscription, *, today: date) -> Subscription:
     return sub
 
 
-def convert_due_trials(*, today: date) -> int:
-    """Flip trials that end on or before `today` into paying subscriptions (§6a).
+def convert_due_trials(*, today: date | None = None) -> int:
+    """Flip trials that end on or before today into paying subscriptions (§6a).
 
     One at a time rather than a bulk update, because each now has a next bill
     to compute and its trial alert swaps for a renewal one.
+
+    `today` applies to everyone when given; otherwise each owner's local date,
+    or a trial would convert the evening before it ends for anyone west of
+    UTC. Each trial stands alone, as in `roll_forward_bills`. Returns how many
+    converted.
     """
-    due = list(
-        Subscription.objects.filter(is_trial=True, status=Status.ACTIVE, trial_ends_on__lte=today)
+    ids = list(
+        Subscription.objects.filter(
+            is_trial=True, status=Status.ACTIVE, trial_ends_on__lte=today or latest_today()
+        ).values_list("pk", flat=True)
     )
-    for sub in due:
-        with transaction.atomic():
-            sub.is_trial = False
-            refresh_next_bill_date(sub, today=today)
-            sub.save(update_fields=["is_trial", "next_bill_date"])
-            reschedule_for_subscription(sub, today=today)
-    return len(due)
+    converted = 0
+    for pk in ids:
+        try:
+            with transaction.atomic():
+                converted += _convert_one(pk, today=today)
+        except Exception:
+            logger.exception("Could not convert trial %s.", pk)
+    return converted
+
+
+def _convert_one(pk, *, today: date | None) -> bool:
+    # Read again inside the transaction: the user may have cancelled or
+    # deleted it since the list was taken.
+    sub = (
+        Subscription.objects.filter(pk=pk, status=Status.ACTIVE, is_trial=True)
+        .select_related("owner")
+        .first()
+    )
+    if sub is None or sub.trial_ends_on is None:
+        return False
+    day = today or today_for(sub.owner)
+    if sub.trial_ends_on > day:
+        return False
+    sub.is_trial = False
+    refresh_next_bill_date(sub, today=day)
+    # Conditional, so a cancel that lands after the read above wins.
+    moved = Subscription.objects.filter(pk=pk, status=Status.ACTIVE, is_trial=True).update(
+        is_trial=False, next_bill_date=sub.next_bill_date
+    )
+    if not moved:
+        return False
+    reschedule_for_subscription(sub, today=day)
+    return True
 
 
 def latest_bill_before(sub: Subscription, day: date) -> date | None:
@@ -191,7 +224,7 @@ def latest_bill_before(sub: Subscription, day: date) -> date | None:
     when nothing has been billed yet."""
     initial, changes = cycle_timeline(sub)
     latest = None
-    for latest in bill_dates(sub.start_date, initial, changes, before=day):  # noqa: B007
+    for latest in bill_dates(sub.first_bill_on, initial, changes, before=day):  # noqa: B007
         pass
     return latest
 
@@ -289,10 +322,19 @@ def _roll_one(pk, *, today: date | None, days: dict[ObjectId, date]) -> bool:
 # Reading -------------------------------------------------------------------
 
 
+def with_days(events, zone) -> list[PriceHistoryEvent]:
+    """Stamp each event with `day`, its date for this user. The timelines read
+    it, so they agree with `today_for` and not with the date in UTC."""
+    events = list(events)
+    for event in events:
+        event.day = event_day(event.occurred_at, zone)
+    return events
+
+
 def _history(sub: Subscription) -> list[PriceHistoryEvent]:
     # The id breaks ties: a currency_change and its price_change share an instant.
     events = PriceHistoryEvent.objects.filter(subscription=sub)
-    return list(events.order_by("occurred_at", "pk"))
+    return with_days(events.order_by("occurred_at", "pk"), zone_for(sub.owner))
 
 
 def cycle_timeline(
@@ -306,7 +348,7 @@ def cycle_timeline(
     if not changes:
         return sub.cycle, []
     initial = _cycle_from(changes[0].old_value)
-    return initial, [CycleChange(e.occurred_at.date(), _cycle_from(e.new_value)) for e in changes]
+    return initial, [CycleChange(e.day, _cycle_from(e.new_value)) for e in changes]
 
 
 _PRICE_EVENTS = (Event.PRICE_CHANGE, Event.CURRENCY_CHANGE)
@@ -346,7 +388,7 @@ def price_timeline(
     first, first_currency, _ = events[0]
     initial = money.PriceChange(sub.start_date, Decimal(first.old_value["price"]), first_currency)
     return initial, [
-        money.PriceChange(e.occurred_at.date(), Decimal(e.new_value["price"]), currency)
+        money.PriceChange(e.day, Decimal(e.new_value["price"]), currency)
         for e, _, currency in events
     ]
 
@@ -357,14 +399,13 @@ def total_spent_to_date(sub: Subscription, *, today: date) -> dict[str, Decimal]
     initial_price, price_changes = price_timeline(sub, history)
     initial_cycle, cycle_changes = cycle_timeline(sub, history)
     return money.spent_by_currency(
-        sub.start_date,
+        sub.first_bill_on,
         initial_cycle,
         initial_price,
         today=today,
         price_changes=price_changes,
         cycle_changes=cycle_changes,
         ended_on=sub.cancelled_on,
-        first_charge_on=sub.trial_ends_on if sub.trial_ends_on else None,
     )
 
 

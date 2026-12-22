@@ -20,11 +20,11 @@ OpenAPI contract in `backend/schema.yml` are the precise record.
 | Password hashing (section 11) | Argon2 | Django's default PBKDF2-SHA256 ([threat model](../security/threat-model.md), section 1) |
 | Django admin (section 11) | Non-default path | Configurable with `DJANGO_ADMIN_PATH`; `admin/` locally |
 | Dependency scanning (section 11) | Dependabot, `pip-audit`, `npm audit` in CI | `pip-audit` runs in CI's Audit job and gitleaks scans history on every run; `npm audit` is run by hand ([threat model](../security/threat-model.md), section 6) |
-| Discreet notifications (section 11) | A preference that hides the name on the lock screen | In the app's types, not built on the server |
+| Discreet notifications (section 11) | A preference that hides the name on the lock screen | `hide_names_in_push` in Notification Rules: the push names the kind of alert, the inbox names the subscription |
 | Apps (section 2) | `sharing` and `analytics` apps | Shared plans live in `subscriptions/sharing.py` and analytics in `subscriptions`; a `family` app was added for handoff 10 |
 | Family (not in the spec) | — | Family plan with roles, per-member permissions and private subscriptions (handoff 10, option A) |
 | Contract reminders (US-18) | Contract terms and notice-deadline reminders | Not built. Price-increase alerts (US-19) are built, from confirmed charges |
-| Account deletion and export (section 15) | Recommended as a small epic | Not built |
+| Account deletion and export (section 15) | Recommended as a small epic | Built (`09 §6`): `/me/delete`, `/me/export`, and `/me/password`. Deletion is immediate, with no grace period |
 | Hosting (section 13) | Free or student tier | Render (API, worker with beat inside, Redis) and MongoDB Atlas; deploys from the pipeline's Deploy stage ([runbook](../ops/backend-deploy.md)) |
 
 The full security picture as built, with what was accepted, is in
@@ -47,7 +47,7 @@ SubTrak is a privacy-first mobile app where users manually log recurring charges
 - Bank or card linking, and transaction import of any kind.
 - Moving money. The splitter records who owes what; it does not collect or settle payments.
 - A web client, team or organization accounts, or multi-tenant billing.
-- Account deletion and data export are undecided (charter gap, see section 15).
+- Account deletion and data export were undecided here; both were built later (see section 0).
 
 **Design constraints**
 
@@ -731,7 +731,7 @@ The largest risks are a brittle Django and MongoDB dependency pairing and a scop
 | Does SubTrak clear the guidelines' "expense organizer" exclusion? | Ask the instructor now, framing the LLM extraction, splitter, and reminder pipeline as the substance; get the answer in writing | Product Owner | Before Sprint 1 planning |
 | Named real users for Week 3 requirements work | Name at least three actual people matching the charter personas and schedule the questions | Product Owner | Sprint 0 |
 | Participant accounts versus guest link (US-15) | Require registration, as designed in section 6 | Product Owner | Sprint 1 |
-| Account deletion and data export | Add as a small epic in Sprint 5 | Product Owner | Sprint 2 planning |
+| Account deletion and data export | Add as a small epic in Sprint 5. **Built, December 2026** | Product Owner | Sprint 2 planning |
 | Push transport | Expo Push Service, Android-first for demos | Team | Sprint 0 |
 | Totals treatment: trials excluded, shared plans at full price with an "owed to you" line | Adopt as written in section 9 | Product Owner | Sprint 1 |
 | Contract reminder window counted back from the notice deadline (US-18) | Confirm the literal reading in section 8 | Product Owner | Sprint 4 planning |

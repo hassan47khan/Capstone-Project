@@ -16,6 +16,9 @@ urlpatterns = [
     # Under /me with the rest of the caller's own settings, like
     # /me/notification-rules; neither 04 §5 nor 09 names a path.
     path("me/settings", views.SettingsView.as_view()),
+    path("me/password", views.PasswordChangeView.as_view()),
+    path("me/export", views.ExportView.as_view()),
+    path("me/delete", views.AccountDeleteView.as_view()),
     path("currencies", views.CurrenciesView.as_view()),
     path("timezones", views.TimeZonesView.as_view()),
 ]

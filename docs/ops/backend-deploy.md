@@ -29,6 +29,12 @@ damage.
    worker decrypts what the API encrypted; a different or rotated key means
    every connected user has to reconnect.
 
+**Running without the worker.** Render has no free worker plan. With `REDIS_URL` unset, the API runs
+the same scheduled jobs itself, on a background thread that a request starts (`core/housekeeping.py`).
+That is enough for a demo, not for real use: a sleeping free API sends nothing until the next request
+wakes it, so a reminder can be hours late. Set `REDIS_URL` and start the worker, and this turns itself
+off.
+
 ## What gets created
 
 | Service | Type | Plan | Why |
@@ -77,6 +83,7 @@ Everything the settings read. `—` means Render or the Blueprint supplies it.
 | `DJANGO_ALLOWED_HOSTS` | only for a custom domain | — | The `onrender.com` name is added automatically. |
 | `DJANGO_ADMIN_PATH` | recommended | — | Where Django admin lives, `admin/` when unset. Pick a path nobody would guess: the admin login has no lockout. |
 | `DJANGO_SECURE` | — | — | HTTPS redirect, secure cookies, HSTS. On automatically on Render. |
+| `CLIENT_IP_HEADER` | — | — | The header holding the caller's address, for the per-IP login limit. `CF-Connecting-IP` on Render by default. Name only a header the proxy always overwrites. |
 | `DJANGO_LOG_LEVEL` | optional | optional | `INFO` by default. |
 | `MONGODB_URI` | **ask** | **ask** | Atlas, production database name. Same on both. |
 | `REDIS_URL` | — | — | From `subtrak-redis`. |
@@ -117,7 +124,7 @@ service's *Shell* tab after the first deploy, and again after changing a key.
 | --- | --- |
 | `status` | `ok`; `degraded` (Redis down, or reminders more than 30 minutes overdue); or a **503** when MongoDB is unreachable, the only real outage. |
 | `redis` | `ok` or `down`. Down: the app works, but scheduled work waits. |
-| `oldest_overdue_reminder_minutes` | Over 30 means the worker is not dispatching. Check it is running, and that there is only one. |
+| `oldest_overdue_reminder_minutes` | Over 30 means the worker is not dispatching. Check it is running, and that there is only one. With no worker, it falls once the request that woke the API has started the jobs. |
 | `llm` | `ok`, `open` (the breaker tripped after three failures; it retries after 5 minutes), `disabled` (kill switch) or `unconfigured`. Never makes `status` degraded: extraction has a manual fallback. |
 
 ## Logs

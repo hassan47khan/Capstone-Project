@@ -9,7 +9,10 @@
  *   App preferences  App theme: Dark / Light / System, driving the real themes
  *                    (01 §6) through ThemeProvider. Language: "English" as a
  *                    plain value, not a control (09 §6 MVP decision).
- *   Data             Clear cache, with its approximate size (see cache.ts).
+ *   Data             Export all data (ExportSheet); Clear cache, with its
+ *                    approximate size (see cache.ts).
+ *   Account security Change password; Delete account, a trash icon and a
+ *                    double confirm (DeleteAccountSheet).
  *
  * The theme is saved to `UserSettings.theme` through PATCH /me/settings, and
  * applied at launch by StoredPreferences.tsx. The flip itself is local and instant —
@@ -21,7 +24,6 @@
  * Not yet
  *   - Haptic feedback: nothing in the app vibrates yet, and a toggle that does
  *     nothing is worse than no toggle (09 §6).
- *   - Export, change password and delete account: no endpoints yet.
  *   - Import and two-factor auth: cut for the MVP (09 §6).
  *
  * The profile comes from GET /me, the same query Home and Settings use, so it's
@@ -30,6 +32,8 @@
  */
 import { useNavigation } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Trash2 } from 'lucide-react-native';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { meApi } from '@/api/endpoints';
@@ -41,6 +45,7 @@ import {
   Header,
   Screen,
   SegmentedControl,
+  SettingsRow,
   Skeleton,
   SkeletonGroup,
   useToast,
@@ -58,12 +63,20 @@ import {
 } from '@/theme';
 
 import { clearCache, formatBytes, useCacheBytes } from './cache';
+import { ChangePasswordSheet } from './ChangePasswordSheet';
+import { DeleteAccountSheet } from './DeleteAccountSheet';
+import { ExportSheet } from './ExportSheet';
 
 export const PROFILE_COPY = {
   title: 'Profile & Account',
   myProfile: 'My Profile',
   preferences: 'App Preferences',
   data: 'Data',
+  security: 'Account Security',
+  exportAll: 'Export All Data',
+  exportTypes: 'CSV / JSON',
+  changePassword: 'Change Password',
+  deleteAccount: 'Delete Account',
   theme: 'App Theme',
   language: 'Language',
   english: 'English',
@@ -92,6 +105,8 @@ export function ProfileAccountScreen() {
   const { preference, setPreference } = useTheme();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const [sheet, setSheet] = useState<'export' | 'password' | 'delete' | null>(null);
+  const closeSheet = () => setSheet(null);
 
   const profile = useQuery({
     queryKey: queryKeys.session.profile(),
@@ -158,9 +173,35 @@ export function ProfileAccountScreen() {
         </GroupedList>
 
         <GroupedList title={PROFILE_COPY.data}>
+          <SettingsRow
+            label={PROFILE_COPY.exportAll}
+            value={PROFILE_COPY.exportTypes}
+            onPress={() => setSheet('export')}
+            testID="profile-export"
+          />
           <ClearCacheRow />
         </GroupedList>
+
+        <GroupedList title={PROFILE_COPY.security}>
+          <SettingsRow
+            label={PROFILE_COPY.changePassword}
+            onPress={() => setSheet('password')}
+            testID="profile-change-password"
+          />
+          <SettingsRow
+            variant="destructive"
+            label={PROFILE_COPY.deleteAccount}
+            // 09 §6: the frame's log-out icon is wrong here.
+            icon={Trash2}
+            onPress={() => setSheet('delete')}
+            testID="profile-delete-account"
+          />
+        </GroupedList>
       </View>
+
+      <ExportSheet visible={sheet === 'export'} onClose={closeSheet} />
+      <ChangePasswordSheet visible={sheet === 'password'} onClose={closeSheet} />
+      <DeleteAccountSheet visible={sheet === 'delete'} onClose={closeSheet} />
     </Screen>
   );
 }

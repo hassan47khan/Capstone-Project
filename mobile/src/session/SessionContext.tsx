@@ -45,6 +45,7 @@ import { authApi } from '@/api/endpoints';
 import { ApiError } from '@/api/errors';
 import type { TokenPair } from '@/api/types';
 import { unregisterForPush } from '@/features/notifications/push';
+import { clearExports } from '@/features/settings/exportFile';
 
 import { biometricStore } from './biometricStore';
 import { tokenStore } from './tokenStore';
@@ -73,6 +74,18 @@ export interface SessionValue {
    * server cannot be reached (it is kept for next time).
    */
   restoreParked: () => Promise<void>;
+
+  /**
+   * Stores the pair a password change answers with. That change ends every
+   * session, this one included, so the old tokens are already dead (09 §6).
+   */
+  replaceTokens: (tokens: TokenPair) => Promise<void>;
+
+  /**
+   * The account is gone (deleted): drops everything kept for it, with nothing
+   * parked for biometric unlock, and returns to the auth stack.
+   */
+  endSession: () => Promise<void>;
 }
 
 /** The parked session is dead (expired or revoked) and has been forgotten. */
@@ -122,6 +135,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const emptyCache = useCallback(async () => {
     await queryClient.cancelQueries();
     queryClient.clear();
+    // An exported file is this account's data too.
+    clearExports();
   }, [queryClient]);
 
   // Both start by abandoning any in-flight refresh, synchronously and before
@@ -197,6 +212,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await biometricStore.forget();
     setStatus('unauthenticated');
   }, [emptyCache]);
+
+  const replaceTokens = useCallback(async (tokens: TokenPair) => {
+    // A refresh started with the old token would be rejected, and end this session.
+    invalidateRefresh();
+    await tokenStore.setTokens(tokens);
+  }, []);
 
   /**
    * Keeps the ref pointing at the current `endDeadSession`.
@@ -281,8 +302,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<SessionValue>(
-    () => ({ status, signIn, signOut, restoreParked }),
-    [status, signIn, signOut, restoreParked],
+    () => ({
+      status,
+      signIn,
+      signOut,
+      restoreParked,
+      replaceTokens,
+      endSession: endDeadSession,
+    }),
+    [status, signIn, signOut, restoreParked, replaceTokens, endDeadSession],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

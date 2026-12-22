@@ -93,6 +93,10 @@ class Notification(models.Model):
     in-app inbox the fallback rather than a nice-to-have (section 8).
     """
 
+    # Every reminder kind, plus the one alert that is about no subscription.
+    SUMMARY = "summary"
+    KINDS = [*Reminder.Kind.choices, (SUMMARY, "Summary")]
+
     class PushStatus(models.TextChoices):
         NOT_SENT = "not_sent"
         SENT = "sent"
@@ -111,7 +115,7 @@ class Notification(models.Model):
     subscription = models.ForeignKey(
         Subscription, on_delete=models.CASCADE, related_name="notifications", null=True, blank=True
     )
-    kind = models.CharField(max_length=20, choices=Reminder.Kind.choices)
+    kind = models.CharField(max_length=20, choices=KINDS)
     title = models.CharField(max_length=120)
     body = models.TextField()
     push_status = models.CharField(

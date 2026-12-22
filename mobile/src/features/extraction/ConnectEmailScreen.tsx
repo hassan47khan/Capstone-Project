@@ -78,6 +78,9 @@ export const CONNECT_COPY = {
   connect: 'Connect Gmail',
   connecting: 'Connecting to Gmail',
   footnote: 'Read-only access. We only look at receipts and confirmations.',
+  // Spec §11: say that an AI provider is used, before anything is sent to it.
+  aiDisclosure:
+    'To read them, the text of those emails is sent to our AI provider, Anthropic. We never store the emails themselves.',
   manual: 'Not now — add manually',
   failedTitle: "Couldn't connect to Gmail",
   failedMessage:
@@ -372,6 +375,9 @@ export function ConnectEmailScreen() {
       ) : null}
 
       <Text style={styles.footnote}>{CONNECT_COPY.footnote}</Text>
+      <Text style={styles.footnote} testID="connect-ai-disclosure">
+        {CONNECT_COPY.aiDisclosure}
+      </Text>
 
       {phase === 'connect' ? (
         <Pressable

@@ -28,7 +28,7 @@ from subscriptions import analytics, operations, presenters
 from subscriptions.models import Subscription
 from subscriptions.services import money as engine
 
-from .models import Family, Membership
+from .models import Family, Invitation, Membership
 from .permissions import membership_of
 
 Role = Membership.Role
@@ -351,6 +351,51 @@ def update_member(user, membership_id: str, changes: dict, *, today: date) -> di
     return member_detail(user, membership_id, today=today)
 
 
+def check_can_leave(user) -> None:
+    """Refuse when deleting this account would leave other people in a family
+    with no admin: 409 `last_admin`, the same as leaving it."""
+    membership = membership_of(user)
+    if membership is None or not membership.is_admin:
+        return
+    family = membership.family
+    others = Membership.objects.filter(family=family).exclude(pk=membership.pk).exists()
+    if others and _admin_count(family) == 1:
+        raise last_admin()
+
+
+def leave_for_good(user) -> None:
+    """Take a user whose account is being deleted out of their family: hand it
+    over if others are in it, delete it if not. Inside a transaction.
+
+    `Family.owner` cascades, so without this the family everyone else is in
+    would be deleted along with the person who created it.
+    """
+    check_can_leave(user)
+    membership = membership_of(user)
+    if membership is None:
+        return
+    family = membership.family
+    membership.delete()
+    if not Membership.objects.filter(family=family).exists():
+        family.delete()
+        return
+    _hand_over(family, user.pk)
+    # Their invitations cascade too; the family still wants the people it asked.
+    Invitation.objects.filter(family=family, invited_by=user).update(invited_by=family.owner_id)
+
+
+def _hand_over(family: Family, leaving_id) -> None:
+    """When the creator leaves, the longest-standing admin takes over."""
+    if family.owner_id != leaving_id:
+        return
+    heir = Membership.objects.filter(family=family, role=Role.ADMIN).order_by("joined_at").first()
+    # The callers' guards keep an admin behind; this keeps that local.
+    if heir is None:
+        raise last_admin()
+    family.owner_id = heir.user_id
+    family.save(update_fields=["owner"])
+
+
 def remove_member(user, membership_id: str) -> None:
     """An admin removes anyone; anyone can leave. Their subscriptions stay theirs
     and simply leave the family total (10 §3.6); nothing is deleted."""
@@ -367,15 +412,4 @@ def remove_member(user, membership_id: str) -> None:
                 raise only_member()
             raise last_admin()
         target.delete()
-        if family.owner_id == target.user_id:
-            # The creator left: the longest-standing admin takes over.
-            heir = (
-                Membership.objects.filter(family=family, role=Role.ADMIN)
-                .order_by("joined_at")
-                .first()
-            )
-            # The guards above keep an admin behind; this keeps that local.
-            if heir is None:
-                raise last_admin()
-            family.owner_id = heir.user_id
-            family.save(update_fields=["owner"])
+        _hand_over(family, target.user_id)

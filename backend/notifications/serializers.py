@@ -6,7 +6,7 @@ envelope, `{amount, currency}` nowhere because nothing here is money.
 
 from rest_framework import serializers
 
-from .models import DeviceToken, Notification, Reminder
+from .models import DeviceToken, Notification
 
 
 class DeviceRegisterSerializer(serializers.Serializer):
@@ -27,7 +27,7 @@ class DeviceSerializer(serializers.Serializer):
 
 class NotificationSerializer(serializers.Serializer):
     id = serializers.CharField()
-    kind = serializers.ChoiceField(choices=Reminder.Kind.choices)
+    kind = serializers.ChoiceField(choices=Notification.KINDS)
     title = serializers.CharField()
     body = serializers.CharField()
     subscription_id = serializers.CharField(allow_null=True)
@@ -54,6 +54,9 @@ class NotificationRuleSerializer(serializers.Serializer):
     reminder_time = serializers.TimeField()
     send_push = serializers.BooleanField()
     send_email = serializers.BooleanField()
+    hide_names_in_push = serializers.BooleanField(
+        help_text="Push says what kind of alert it is, not which subscription."
+    )
     alert_on_any_price_change = serializers.BooleanField()
     price_alert_threshold = serializers.DecimalField(
         max_digits=10, decimal_places=2, allow_null=True, help_text="Null means any rise."

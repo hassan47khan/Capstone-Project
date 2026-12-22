@@ -34,7 +34,7 @@ Feature-complete for the course (December 2026). Every screen in handoffs `05`�
 | Mobile | Auth (`05`), Home (`06`), Subscriptions (`07`), Analytics (`08`), Settings (`09`), Family (`10`), and the AI screens, Calendar, Trial Shield, shared plans, Notifications and system states (`11`), in light and dark themes. Android builds through EAS. |
 | CI/CD | One pipeline (Setup, Dependencies, Test, Deploy) runs on every push and pull request to `main`; Deploy ships tested commits to Render. `Test` is the required check — see [CI/CD Pipeline](#cicd-pipeline). Pull requests also run the AI eval suite in an Eval stage — see [AI Feature](#ai-feature-email-extraction). |
 | Security | STRIDE threat model, dependency audit and accepted risks in [`docs/security/threat-model.md`](docs/security/threat-model.md). |
-| Not built | Contract-term reminders (US-18), account deletion and export, the server side of discreet notifications, and push on a real phone (#55). See [System Design Specification §0](docs/design/SubTrak%20%E2%80%94%20System%20Design%20Specification.md#0-as-built-december-2026). |
+| Not built | Contract-term reminders (US-18), and push on a real phone (#55). See [System Design Specification §0](docs/design/SubTrak%20%E2%80%94%20System%20Design%20Specification.md#0-as-built-december-2026). |
 
 ## Repository Structure
 
@@ -190,6 +190,7 @@ extraction reported as unavailable).
 | `DJANGO_SECURE` | HTTPS redirect, secure cookies, HSTS | on when running on Render, off elsewhere |
 | `MONGODB_URI` | MongoDB connection string; the path names the database | `mongodb://localhost:27017/subtrak` |
 | `REDIS_URL` | Celery broker and shared cache | unset: per-process cache, no worker |
+| `CLIENT_IP_HEADER` | The proxy header that holds the caller's address, for the per-IP login limit | unset locally (the connection's own address); `CF-Connecting-IP` on Render |
 | `RESEND_API_KEY`, `DJANGO_DEFAULT_FROM_EMAIL` | Outgoing email | unset: printed to the console |
 | `SUBTRAK_PUBLIC_BASE_URL` | Public HTTPS origin for emailed links and the OAuth callback | the Render URL, or unset |
 | `EXPO_ACCESS_TOKEN` | Expo push, only with enhanced security on | unset |
@@ -254,7 +255,11 @@ Built and tested (1,350 tests at 98% coverage, measured 2026-10-30):
 - **Subscriptions and analytics:** CRUD with price history, the Decimal money engine, totals,
   categories, spend over time, upcoming charges and price changes, all server-computed.
 - **Reminders and push:** reminders scheduled in each user's time zone, a Celery dispatcher with
-  retries, Expo push with receipts, and an in-app inbox that works even with the worker down.
+  retries, Expo push with receipts, and an in-app inbox that works even with the worker down. An
+  optional weekly summary and monthly report, and a setting that keeps names out of pushes. With no
+  worker at all, the API runs the scheduled jobs itself (`core/housekeeping.py`).
+- **Account (`09 §6`):** change password (ends every other session), export as CSV or JSON, and
+  account deletion that leaves no row naming the user.
 - **Exchange rates:** a daily Frankfurter refresh, with the stored rates kept on failure.
 - **AI extraction (`11 §2`):** read-only Gmail, a pipeline that grounds every value in the email
   and computes its confidence, a review queue where nothing becomes a subscription until

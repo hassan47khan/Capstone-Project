@@ -23,7 +23,7 @@ from kombu.exceptions import OperationalError
 from accounts.models import rules_for
 from core.tasks import queue_email
 
-from . import price_alerts, push
+from . import price_alerts, push, summaries
 from .models import DeviceToken, Notification, PushReceipt, Reminder
 from .scheduling import target_date_of
 
@@ -58,6 +58,14 @@ OVERDUE_INCIDENT_MINUTES = 30
 _COPY = {
     Kind.TRIAL_ENDING: ("Trial ending soon", "Your {name} free trial ends on {date}."),
     Kind.RENEWAL: ("Renewal coming up", "{name} renews on {date}."),
+}
+
+# For "Hide names in push" (spec section 11). Every notification kind is here.
+_DISCREET_COPY = {
+    Kind.TRIAL_ENDING: "A free trial ends soon",
+    Kind.RENEWAL: "A subscription renews soon",
+    Kind.PRICE_INCREASE: "A price went up",
+    Notification.SUMMARY: "Your spending summary is ready",
 }
 
 # Spec section 8: a user with no time zone is treated as UTC and told so.
@@ -221,9 +229,32 @@ GAVE_UP = "gave_up"
 
 
 def _push(task, reminder: Reminder, notification: Notification) -> str:
-    """Push to the user's devices and say how it went."""
+    """Push one reminder, with section 12's retries when it fails."""
+    data = {"subscription_id": str(reminder.subscription_id), "kind": reminder.kind}
+    try:
+        return _push_to_devices(notification, data)
+    except (httpx.HTTPError, OSError, AllTokensRejected) as error:
+        return _retry_or_fail(task, reminder, notification, error)
+
+
+class AllTokensRejected(Exception):
+    """Expo answered, and took none of the user's devices."""
+
+
+def _push_copy(notification: Notification) -> tuple[str, str]:
+    """What the lock screen shows: the alert, or only its kind when the user
+    hides names. Expo sees the same text, so it is hidden from them too."""
+    if rules_for(notification.user).hide_names_in_push:
+        return _DISCREET_COPY[notification.kind], "Open SubTrak to see the details."
+    return notification.title, notification.body
+
+
+def _push_to_devices(notification: Notification, data: dict) -> str:
+    """Send to every device the user has. Raises when none of them took it."""
     tokens = list(
-        DeviceToken.objects.filter(user=reminder.user, active=True).values_list("token", flat=True)
+        DeviceToken.objects.filter(user=notification.user, active=True).values_list(
+            "token", flat=True
+        )
     )
     if not tokens:
         # No device or no permission: the in-app row *is* the delivery, and
@@ -233,19 +264,17 @@ def _push(task, reminder: Reminder, notification: Notification) -> str:
         )
         return NO_DEVICE
 
+    title, body = _push_copy(notification)
     messages = [
         push.message_for(
             token,
-            title=notification.title,
-            body=notification.body,
-            data={"subscription_id": str(reminder.subscription_id), "kind": reminder.kind},
+            title=title,
+            body=body,
+            data=data,
         )
         for token in tokens
     ]
-    try:
-        tickets = push.send(messages)
-    except (httpx.HTTPError, OSError) as error:
-        return _retry_or_fail(task, reminder, notification, error)
+    tickets = push.send(messages)
 
     devices = {d.token: d for d in DeviceToken.objects.filter(token__in=tokens)}
     expires_at = timezone.now() + RECEIPT_TTL
@@ -263,7 +292,7 @@ def _push(task, reminder: Reminder, notification: Notification) -> str:
             )
 
     if not any(ticket.accepted for ticket in tickets):
-        return _retry_or_fail(task, reminder, notification, RuntimeError("every token rejected"))
+        raise AllTokensRejected("every token rejected")
 
     Notification.objects.filter(pk=notification.pk).update(push_status=Notification.PushStatus.SENT)
     return PUSHED
@@ -292,6 +321,31 @@ def _retry_or_fail(task, reminder: Reminder, notification: Notification, error) 
         push_status=Notification.PushStatus.FAILED, missed=True
     )
     return GAVE_UP
+
+
+@shared_task(name="notifications.tasks.send_spending_summaries")
+def send_spending_summaries() -> int:
+    """Send each weekly summary and monthly report that has come due (09 §5)."""
+    return summaries.send_due(_deliver_summary)
+
+
+def _deliver_summary(user, rules, title: str, body: str) -> None:
+    """The inbox row first, as for a reminder, then the user's channels. The push
+    is tried once: a digest is not worth retrying for minutes, and a push that
+    failed is flagged missed like any other."""
+    notification = Notification.objects.create(
+        user=user, kind=Notification.SUMMARY, title=title, body=body
+    )
+    if rules.send_push:
+        try:
+            _push_to_devices(notification, {"kind": Notification.SUMMARY})
+        except (httpx.HTTPError, OSError, AllTokensRejected):
+            logger.warning("Push failed for summary %s.", notification.pk)
+            Notification.objects.filter(pk=notification.pk).update(
+                push_status=Notification.PushStatus.FAILED, missed=True
+            )
+    if rules.send_email:
+        queue_email(title, body, [user.email])
 
 
 @shared_task(name="notifications.tasks.check_push_receipts")

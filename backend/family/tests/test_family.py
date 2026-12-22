@@ -1,6 +1,7 @@
 """Family plans (handoff 10). The seed's family: Alex (admin), Jordan (member,
 $100 limit) and Sam (viewer, can't see the family total), 04 §4.5's figures."""
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -8,8 +9,9 @@ from rest_framework.test import APIClient
 
 from accounts.models import User, settings_for
 from family.models import Family, Membership
-from subscriptions import seed
-from subscriptions.models import SharedPlan, Subscription
+from subscriptions import seed, sharing
+from subscriptions.models import Charge, SharedPlan, Subscription
+from subscriptions.seed import SEED_TODAY
 
 FAMILY = "/api/v1/family"
 SUBS = "/api/v1/subscriptions"
@@ -462,6 +464,48 @@ def test_a_viewer_cant_share_a_subscription(sam):
         "family_cannot_edit",
     )
     assert not SharedPlan.objects.filter(subscription=sub).exists()
+
+
+def test_a_viewer_cant_remind_or_mark_paid_on_a_plan_they_already_share(sam):
+    """Demoted after sharing: the plan is still theirs to see, not to change."""
+    sub = _sub_of(sam)
+    plan = sharing.create_shared_plan(
+        sam, str(sub.pk), [{"display_name": "Riley"}], today=SEED_TODAY
+    )
+    riley = plan["participants"][1]
+    url = f"/api/v1/shared-plans/{plan['id']}/payments/{riley['payment_id']}"
+    api = signed_in(sam)
+
+    remind = api.post(f"{url}/remind")
+    paid = api.post(f"{url}/paid", {"paid": True}, format="json")
+
+    for response in (remind, paid):
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "family_cannot_edit"
+    listed = api.get("/api/v1/shared-plans").json()["results"][0]["participants"][1]
+    assert (listed["status"], listed["last_reminded_at"]) == ("pending", None)
+
+
+def test_a_viewer_can_confirm_a_charge_but_not_change_the_price_with_it(sam):
+    sub = _sub_of(sam)
+    charge = Charge.objects.create(
+        owner=sam,
+        subscription=sub,
+        charged_on=date(2026, 9, 20),
+        expected_amount=sub.billing_price,
+        amount=sub.billing_price,
+        currency=sub.billing_currency,
+    )
+    api = signed_in(sam)
+    url = f"/api/v1/charges/{charge.pk}/confirm"
+
+    higher = api.post(url, {"amount": str(sub.billing_price + 1)}, format="json")
+    assert (higher.status_code, higher.json()["error"]["code"]) == (403, "family_cannot_edit")
+    charge.refresh_from_db()
+    assert charge.confirmed is False
+
+    same = api.post(url, {"amount": str(sub.billing_price)}, format="json")
+    assert same.status_code == 200
 
 
 ADMIN_ONLY = {

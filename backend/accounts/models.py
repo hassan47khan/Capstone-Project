@@ -100,6 +100,9 @@ class NotificationRule(models.Model):
     reminder_time = models.TimeField(default=DEFAULT_SEND_TIME)
     send_push = models.BooleanField(default=True)
     send_email = models.BooleanField(default=False)
+    # The lock screen shows "A subscription renews soon", never which one (spec
+    # §11). The inbox and email still name it.
+    hide_names_in_push = models.BooleanField(default=False)
     alert_on_any_price_change = models.BooleanField(default=True)
     # Only alert when a price rises by more than this, in the display currency
     # ("changes > $1.00", handoff 09 §5); null means any rise.
@@ -111,6 +114,10 @@ class NotificationRule(models.Model):
     # Day of the month the monthly report goes out, 1-28 so every month has it.
     report_delivery_day = models.PositiveSmallIntegerField(default=1)
     trial_alert_days_before = models.PositiveSmallIntegerField(default=2)
+    # The day of the last one sent, so no summary goes out twice
+    # (notifications/summaries.py). Never in the API.
+    last_weekly_summary_on = models.DateField(null=True, blank=True, editable=False)
+    last_monthly_report_on = models.DateField(null=True, blank=True, editable=False)
 
     class Meta:
         db_table = "notification_rules"
@@ -153,7 +160,7 @@ class RevokedRefreshToken(models.Model):
 
     jti = models.CharField(max_length=64, unique=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
-    # When the token would have expired anyway; rows past it can be purged.
+    # When the token would have expired anyway. A TTL index deletes the row then.
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(auto_now_add=True)
 

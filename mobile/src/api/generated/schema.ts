@@ -316,7 +316,8 @@ export interface paths {
          *     Higher than expected: the subscription takes the new price and, if the
          *     notification rules want it, a price-increase alert goes out. Lower: the
          *     new price, silently. Editing the price directly never alerts.
-         *     409 `charge_already_confirmed`.
+         *     409 `charge_already_confirmed`. 403 `family_cannot_edit` for a different
+         *     amount, because that changes the price; confirming as expected is allowed.
          */
         post: operations["charges_confirm"];
         delete?: never;
@@ -710,6 +711,49 @@ export interface paths {
         patch: operations["me_update"];
         trace?: never;
     };
+    "/api/v1/me/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Delete the account and everything in it, for good (09 §6). A POST,
+         *     because it needs a body and DELETE bodies get dropped along the way.
+         *
+         *     400 `password_incorrect`. 409 `last_admin`: make someone else the
+         *     family's admin first.
+         */
+        post: operations["me_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The caller's data as a file to save (09 §6): `csv` is one row per
+         *     subscription, `json` is everything the account holds.
+         */
+        get: operations["me_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/notification-rules": {
         parameters: {
             query?: never;
@@ -726,6 +770,26 @@ export interface paths {
         head?: never;
         /** @description Change one or more settings, and reschedule what they affect. */
         patch: operations["notification_rules_update"];
+        trace?: never;
+    };
+    "/api/v1/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Change the password (09 §6). Every other session ends; the new tokens
+         *     keep this one. 400 `password_incorrect` for a wrong current password.
+         */
+        post: operations["me_password_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/me/settings": {
@@ -831,6 +895,7 @@ export interface paths {
          *     `paid: false`. Returns the updated plan.
          *
          *     409 `owner_share`: the owner's own share is always paid.
+         *     403 `family_cannot_edit`.
          */
         post: operations["shared_plans_mark_paid"];
         delete?: never;
@@ -853,6 +918,7 @@ export interface paths {
          *     address, otherwise the client opens the share sheet with `message`.
          *
          *     409 `already_paid`. 429 `throttled`: one reminder per 24 hours.
+         *     403 `family_cannot_edit`.
          */
         post: operations["shared_plans_remind"];
         delete?: never;
@@ -1035,6 +1101,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description POST /me/delete. */
+        AccountDeleteRequest: {
+            password: string;
+        };
         AtRisk: {
             count: number;
             /** @description What the at-risk trials will charge, display currency. */
@@ -1190,6 +1260,14 @@ export interface components {
          * @enum {string}
          */
         EventTypeEnum: "created" | "price_change" | "currency_change" | "category_change" | "cycle_change" | "cancelled";
+        Export: {
+            /** @description e.g. subtrak-export-2026-10-01.csv */
+            filename: string;
+            /** @description text/csv or application/json */
+            mime_type: string;
+            /** @description The whole file, as UTF-8 text. */
+            content: string;
+        };
         /** @description Every value is null when it was not found in the email (the grounding rule). */
         ExtractedFields: {
             service_name: string | null;
@@ -1509,9 +1587,10 @@ export interface components {
          * @description * `trial_ending` - Trial Ending
          *     * `renewal` - Renewal
          *     * `price_increase` - Price Increase
+         *     * `summary` - Summary
          * @enum {string}
          */
-        NotificationKindEnum: "trial_ending" | "renewal" | "price_increase";
+        NotificationKindEnum: "trial_ending" | "renewal" | "price_increase" | "summary";
         NotificationList: {
             unread_count: number;
             /** @description Unread alerts whose push never arrived, so the app can say so once. */
@@ -1526,6 +1605,8 @@ export interface components {
             reminder_time: string;
             send_push: boolean;
             send_email: boolean;
+            /** @description Push says what kind of alert it is, not which subscription. */
+            hide_names_in_push: boolean;
             alert_on_any_price_change: boolean;
             /**
              * Format: decimal
@@ -1555,6 +1636,11 @@ export interface components {
             paid_at: string | null;
             /** Format: date-time */
             last_reminded_at: string | null;
+        };
+        /** @description POST /me/password. */
+        PasswordChangeRequest: {
+            current_password: string;
+            new_password: string;
         };
         PasswordResetConfirmRequest: {
             /** @description The token from the emailed link. */
@@ -1587,6 +1673,8 @@ export interface components {
             reminder_time?: string;
             send_push?: boolean;
             send_email?: boolean;
+            /** @description Push says what kind of alert it is, not which subscription. */
+            hide_names_in_push?: boolean;
             alert_on_any_price_change?: boolean;
             /**
              * Format: decimal
@@ -2877,6 +2965,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description Not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Not found, or not yours. */
             404: {
                 headers: {
@@ -4036,6 +4133,109 @@ export interface operations {
             };
         };
     };
+    me_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountDeleteRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["AccountDeleteRequest"];
+                "multipart/form-data": components["schemas"]["AccountDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Done; no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed; `error.fields` names each problem. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing, expired or invalid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Throttled. Retry after the `Retry-After` header. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    me_export: {
+        parameters: {
+            query?: {
+                /**
+                 * @description * `csv` - csv
+                 *     * `json` - json
+                 */
+                type?: "csv" | "json";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Export"];
+                };
+            };
+            /** @description Validation failed; `error.fields` names each problem. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing, expired or invalid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     notification_rules_retrieve: {
         parameters: {
             query?: never;
@@ -4098,6 +4298,58 @@ export interface operations {
             };
             /** @description Missing, expired or invalid token. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    me_password_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChangeRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PasswordChangeRequest"];
+                "multipart/form-data": components["schemas"]["PasswordChangeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            /** @description Validation failed; `error.fields` names each problem. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing, expired or invalid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Throttled. Retry after the `Retry-After` header. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4386,6 +4638,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description Not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Not found, or not yours. */
             404: {
                 headers: {
@@ -4428,6 +4689,15 @@ export interface operations {
             };
             /** @description Missing, expired or invalid token. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not allowed. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -166,6 +166,11 @@ const UNAUTHORIZED = fail(
   'Your session has expired. Please log in again.',
 );
 
+function wrongPassword(field: string): MockResponse {
+  const message = "That isn't your current password.";
+  return fail(400, 'password_incorrect', message, { [field]: [message] });
+}
+
 /** Wraps a handler so it only runs for an authenticated caller. */
 function protectedRoute(
   handler: (
@@ -472,6 +477,54 @@ export const routes: Route[] = [
       if (patch.currency) next.currency = patch.currency;
       return ok(next);
     }),
+  },
+
+  // Change password, export and delete account (09 §6), with the real server's
+  // answers: a wrong password is a 400, never a 401.
+  {
+    method: 'POST',
+    pattern: '/me/password',
+    handler: protectedRoute((request, account) => {
+      const { current_password: current, new_password: next = '' } = (request.body ??
+        {}) as { current_password?: string; new_password?: string };
+      if (next.length < 8) {
+        const message = 'Use at least 8 characters.';
+        return fail(400, 'validation_error', message, { new_password: [message] });
+      }
+      if (current !== MOCK_PASSWORD) return wrongPassword('current_password');
+      const { email } = account.profile;
+      return ok({ access: accessTokenFor(email), refresh: refreshTokenFor(email) });
+    }),
+  },
+
+  {
+    method: 'GET',
+    pattern: '/me/export',
+    handler: protectedRoute((request, account) =>
+      ok(
+        request.query.type === 'json'
+          ? {
+              filename: 'subtrak-export-2026-10-01.json',
+              mime_type: 'application/json',
+              content: JSON.stringify({ profile: { email: account.profile.email } }),
+            }
+          : {
+              filename: 'subtrak-export-2026-10-01.csv',
+              mime_type: 'text/csv',
+              content: 'name,status,price,currency\r\nNetflix,active,15.49,USD\r\n',
+            },
+      ),
+    ),
+  },
+
+  {
+    method: 'POST',
+    pattern: '/me/delete',
+    handler: protectedRoute((request) =>
+      (request.body as { password?: string } | null)?.password === MOCK_PASSWORD
+        ? { status: 204, body: null }
+        : wrongPassword('password'),
+    ),
   },
 
   // Notification Rules (09 §5), as the real server does it; see

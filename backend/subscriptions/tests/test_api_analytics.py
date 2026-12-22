@@ -479,3 +479,10 @@ def test_items_carry_the_cycle_in_effect(api, alex, contract):
         "Hulu": "monthly",
         "Netflix": "monthly",
     }
+
+
+def test_a_calendar_range_in_a_far_future_year_is_refused(api, contract):
+    response = api.get("/api/v1/analytics/upcoming?start=9999-01-01&end=9999-12-31")
+    assert response.status_code == 400
+    contract(response, "/analytics/upcoming")
+    assert api.get("/api/v1/analytics/upcoming?start=2100-01-01&end=2100-12-31").status_code == 200

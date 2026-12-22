@@ -16,6 +16,11 @@
  *   slides down 250ms ease-in, and the backdrop fades with it (02 §15). Under
  *   reduced motion the sheet does not travel — it cross-fades in place.
  *
+ * Keyboard
+ *   A sheet with a field sits at the bottom, exactly where the keyboard opens.
+ *   On iOS the sheet lifts above it; Android resizes the window itself (the
+ *   same split as Screen).
+ *
  * Accessibility
  *   The sheet is `accessibilityViewIsModal`, so VoiceOver does not wander into
  *   the dimmed screen behind it. The backdrop is a labelled button only when it
@@ -42,7 +47,16 @@
  */
 import { AlertTriangle } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, Dimensions, Modal, Pressable, Text, View } from 'react-native';
+import {
+  Animated,
+  Dimensions,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { makeStyles, radius, sizes, spacing, useMotion, useTheme } from '@/theme';
@@ -126,7 +140,10 @@ export function BottomSheet({
 
   return (
     <Modal transparent visible animationType="none" onRequestClose={requestClose}>
-      <View style={styles.root}>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <Animated.View style={[styles.backdrop, { opacity: progress }]}>
           <Pressable
             style={styles.fill}
@@ -180,7 +197,7 @@ export function BottomSheet({
           ) : null}
           {children}
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -261,6 +278,9 @@ const useStyles = makeStyles(({ colors, typography }) => ({
     flex: 1,
   },
   sheet: {
+    // With the keyboard up on a small phone, a tall form is shorter than its
+    // content; a ScrollView inside then scrolls instead of being cut off.
+    flexShrink: 1,
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.sheet,
     borderTopRightRadius: radius.sheet,

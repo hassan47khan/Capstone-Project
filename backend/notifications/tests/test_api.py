@@ -254,3 +254,12 @@ def test_the_rules_are_the_callers_own(api, alex, other):
 )
 def test_every_new_endpoint_needs_a_token(db, method, path):
     assert getattr(APIClient(), method)(path).status_code == 401
+
+
+@pytest.mark.django_db
+def test_a_malformed_id_is_not_found_like_any_other(api, contract):
+    device = api.delete("/api/v1/devices/nonsense")
+    alert = api.post("/api/v1/notifications/nonsense/read")
+    assert (device.status_code, alert.status_code) == (404, 404)
+    contract(device, "/devices/{device_id}")
+    contract(alert, "/notifications/{notification_id}/read")

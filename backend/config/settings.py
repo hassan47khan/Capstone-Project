@@ -93,6 +93,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Runs the scheduled jobs when there is no worker (core/housekeeping.py).
+    "core.housekeeping.HousekeepingMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -333,6 +335,15 @@ CELERY_TASK_ALWAYS_EAGER = not REDIS_URL
 # waits (15 s) or gunicorn allows (30 s), so with no worker it runs on a
 # thread beside the request, and the app polls /extractions/pending for it.
 EXTRACTION_SCAN_IN_THREAD = CELERY_TASK_ALWAYS_EAGER
+# The beat schedule below needs a worker too. On a deploy without one the API
+# runs those jobs beside its requests (core/housekeeping.py). Only on Render:
+# a checkout or a demo pinned to SUBTRAK_TODAY must not send anyone a reminder
+# or replace the fixed exchange rate the seeded figures are built on.
+HOUSEKEEPING_IN_THREAD = (
+    CELERY_TASK_ALWAYS_EAGER
+    and os.environ.get("RENDER") == "true"
+    and not os.environ.get("SUBTRAK_TODAY")
+)
 # Nothing waits on a task result, so there is no backend to keep clean.
 CELERY_RESULT_BACKEND = None
 CELERY_TASK_SERIALIZER = "json"
@@ -383,6 +394,12 @@ CELERY_BEAT_SCHEDULE = {
     "dispatch-due-reminders": {
         "task": "notifications.tasks.dispatch_due_reminders",
         "schedule": crontab(minute="*/5"),
+    },
+    # Hourly, so each user's summary leaves within an hour of the reminder time
+    # they chose in their own zone.
+    "send-spending-summaries": {
+        "task": "notifications.tasks.send_spending_summaries",
+        "schedule": crontab(minute=0),
     },
     # Expo's own guidance is to read receipts about 15 minutes after a send.
     "check-push-receipts": {
@@ -460,8 +477,19 @@ REST_FRAMEWORK = {
     # One error shape for every endpoint: {"error": {"code", "message", "fields"}}.
     "EXCEPTION_HANDLER": "core.contract.handle_exception",
     # Login, register and both resends (accounts/throttles.py).
-    "DEFAULT_THROTTLE_RATES": {"auth_ip": "30/min", "auth_email": "10/min"},
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_ip": "30/min",
+        "auth_email": "10/min",
+        "account_password": "10/hour",
+    },
 }
+
+# The header holding the caller's address behind a proxy (accounts/throttles.py).
+# Render sits behind Cloudflare, which sets CF-Connecting-IP itself and refuses
+# a client that sends its own. Nothing is trusted anywhere else.
+CLIENT_IP_HEADER = os.environ.get(
+    "CLIENT_IP_HEADER", "CF-Connecting-IP" if os.environ.get("RENDER") == "true" else ""
+)
 
 # Lifetimes from spec section 6. Refresh tokens rotate, and a used one is
 # revoked by jti; a `tv` claim ends every session on password reset. Both live
@@ -490,7 +518,7 @@ SPECTACULAR_SETTINGS = {
         # Pinned so the reminder kinds added in phase 4 cannot push the
         # price-change kinds out of the name the client is generated from.
         "KindEnum": ["price_change", "trial_ending"],
-        "NotificationKindEnum": ["trial_ending", "renewal", "price_increase"],
+        "NotificationKindEnum": ["trial_ending", "renewal", "price_increase", "summary"],
         "InsightKindEnum": ["price_increase", "trial_converting", "largest_category"],
         "ChargeOutcomeEnum": "subscriptions.models.Charge.Outcome",
         "InvitationStatusEnum": ["pending", "accepted", "expired", "revoked"],

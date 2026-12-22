@@ -80,7 +80,7 @@ def issue_link(user: User, purpose: str) -> str:
     now = timezone.now()
     token = secrets.token_urlsafe(32)
     with transaction.atomic():
-        EmailLinkToken.objects.filter(user=user, purpose=purpose, used_at=None).update(used_at=now)
+        end_links(user, purpose)
         EmailLinkToken.objects.create(
             user=user,
             purpose=purpose,
@@ -88,6 +88,13 @@ def issue_link(user: User, purpose: str) -> str:
             expires_at=now + LINK_LIFETIMES[purpose],
         )
     return token
+
+
+def end_links(user: User, purpose: str) -> None:
+    """Stop every link of this kind that hasn't been used yet."""
+    EmailLinkToken.objects.filter(user=user, purpose=purpose, used_at=None).update(
+        used_at=timezone.now()
+    )
 
 
 def _redeem(token: str, purpose: str) -> EmailLinkToken:
@@ -222,7 +229,7 @@ def _record_failure(email: str, now: datetime) -> ApiError:
     return ApiError(401, "invalid_credentials", INVALID_CREDENTIALS)
 
 
-def _clear_failures(email: str) -> None:
+def clear_failures(email: str) -> None:
     LoginFailures.objects.filter(email_digest=_digest(email)).delete()
 
 
@@ -246,7 +253,7 @@ def login(email: str, password: str) -> dict:
     if not user.email_verified:
         raise ApiError(403, "email_not_verified", "Verify your email address before you log in.")
     if failures is not None:
-        _clear_failures(email)
+        clear_failures(email)
     return tokens.issue_pair(user)
 
 
@@ -266,4 +273,4 @@ def confirm_password_reset(token: str, password: str) -> None:
     user.set_password(password)
     user.token_version += 1
     user.save(update_fields=["password", "token_version"])
-    _clear_failures(user.email)
+    clear_failures(user.email)
