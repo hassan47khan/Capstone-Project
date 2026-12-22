@@ -10,9 +10,8 @@ leans on (Subscription.Meta and PriceHistoryEvent.Meta).
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from django.utils import timezone
-
 from accounts.models import rules_for
+from core.clock import zone_for
 from core.contract import money, rounded
 
 from . import operations, presenters
@@ -62,7 +61,7 @@ def _pending_trials(user, today: date, *conditions: dict) -> list[Subscription]:
     )
 
 
-def _histories(subs) -> dict:
+def _histories(user, subs) -> dict:
     """Every event of these subscriptions, oldest first, in one round trip.
     Index: history_sub_time."""
     by_sub = {sub.pk: [] for sub in subs}
@@ -70,17 +69,21 @@ def _histories(subs) -> dict:
         {"$match": {"subscription_id": {"$in": list(by_sub)}}},
         {"$sort": {"subscription_id": 1, "occurred_at": 1, "_id": 1}},
     ]
-    for event in PriceHistoryEvent.objects.raw_aggregate(pipeline):
+    events = PriceHistoryEvent.objects.raw_aggregate(pipeline)
+    for event in operations.with_days(events, zone_for(user)):
         by_sub[event.subscription_id].append(event)
     return by_sub
 
 
 def _price_change_events(user, start: date, end: date | None, subscription=None) -> list:
     """Price-change events from `start` (to `end`, inclusive), newest first, on
-    the user's subscriptions that are not deleted. Index: history_type_time."""
-    window = {"$gte": operations.at_start_of(start)}
+    the user's subscriptions that are not deleted. Index: history_type_time.
+
+    The database compares instants, so it is asked for a day more on each side
+    and the user's own calendar days decide what is in."""
+    window = {"$gte": operations.at_start_of(start - timedelta(days=1))}
     if end is not None:
-        window["$lt"] = operations.at_start_of(end + timedelta(days=1))
+        window["$lt"] = operations.at_start_of(end + timedelta(days=2))
     match = {"event_type": Event.PRICE_CHANGE, "occurred_at": window}
     if subscription is not None:
         match["subscription_id"] = subscription.pk
@@ -102,7 +105,12 @@ def _price_change_events(user, start: date, end: date | None, subscription=None)
         {"$project": {"owned": 0}},
         {"$sort": {"occurred_at": -1}},
     ]
-    return list(PriceHistoryEvent.objects.raw_aggregate(pipeline))
+    events = PriceHistoryEvent.objects.raw_aggregate(pipeline)
+    return [
+        event
+        for event in operations.with_days(events, zone_for(user))
+        if event.day >= start and (end is None or event.day <= end)
+    ]
 
 
 # Timelines ---------------------------------------------------------------------
@@ -141,10 +149,6 @@ def _rates_as_of() -> date | None:
 
 def _month_end(first: date) -> date:
     return add_months(first, 1) - timedelta(days=1)
-
-
-def _event_day(event: PriceHistoryEvent) -> date:
-    return timezone.localtime(event.occurred_at, timezone.UTC).date()
 
 
 # Endpoints ---------------------------------------------------------------------
@@ -199,7 +203,8 @@ def _run_rate(subs, histories, as_of: date, ctx) -> Decimal:
     the price and cycle in effect then."""
     items = []
     for sub in subs:
-        if sub.start_date > as_of:
+        # Not start_date: a month spent in a free trial cost nothing.
+        if sub.first_bill_on > as_of:
             continue
         if sub.cancelled_on and sub.cancelled_on <= as_of:
             continue
@@ -222,7 +227,7 @@ def spend_over_time(user, ctx: presenters.Context, months: int) -> dict:
     # Always at least two, so the delta exists even when one month is asked for.
     firsts = [add_months(this_month, -k) for k in range(max(months, 2) - 1, -1, -1)]
     subs = _subscriptions(user, {"start_date": {"$lte": _day(today)}})
-    histories = _histories(subs)
+    histories = _histories(user, subs)
     series = [
         (first, _run_rate(subs, histories, min(_month_end(first), today), ctx)) for first in firsts
     ]
@@ -261,14 +266,14 @@ def upcoming(user, ctx: presenters.Context, start: date, end: date) -> dict:
         {"start_date": {"$lte": _day(end)}},
         {"$or": [{"cancelled_on": None}, {"cancelled_on": {"$gt": _day(start)}}]},
     )
-    histories = _histories(subs)
+    histories = _histories(user, subs)
     items = []
     # Unrounded, display currency, per bill: what the totals are summed from.
     exact: dict[int, Decimal | None] = {}
     for sub in subs:
         history = histories[sub.pk]
         initial_cycle, cycle_changes = operations.cycle_timeline(sub, history)
-        for due in schedule(sub.start_date, initial_cycle, cycle_changes):
+        for due in schedule(sub.first_bill_on, initial_cycle, cycle_changes):
             if due > end or (sub.cancelled_on and due >= sub.cancelled_on):
                 break
             if due < start:
@@ -364,7 +369,7 @@ def price_changes(
         sub.pk: sub
         for sub in _subscriptions(user, {"_id": {"$in": [e.subscription_id for e in events]}})
     }
-    histories = _histories(subs.values())
+    histories = _histories(user, subs.values())
     # A price_change is always within one currency (a switch is a currency_change).
     currencies = {
         event.pk: new
@@ -375,7 +380,7 @@ def price_changes(
     for event in events:
         sub = subs[event.subscription_id]
         currency = currencies[event.pk]
-        on = _event_day(event)
+        on = event.day
         old, new = Decimal(event.old_value["price"]), Decimal(event.new_value["price"])
         cycle = _cycle_on(sub, histories[sub.pk], on)
         monthly = engine.normalize_to_monthly(new, cycle) - engine.normalize_to_monthly(old, cycle)

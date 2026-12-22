@@ -82,28 +82,37 @@ class CycleChange:
 
 
 def schedule(start: date, cycle: Cycle, changes: Sequence[CycleChange] = ()) -> Iterator[date]:
-    """Every bill date from `start` (the first charge) onward, without end.
+    """Every bill date from `start` (the first charge) onward, up to the last
+    year a date can hold.
 
     `cycle` is the cycle the subscription started on. A cycle change re-anchors
     the schedule on the last bill on or before the change and counts whole new
     cycles from there, skipping any that fall before the change: monthly from
     Jan 1 switched to weekly on Feb 15 bills Jan 1, Feb 1, Feb 15, Feb 22, ...,
     never Feb 8, when the weekly cycle was not in effect yet.
+
+    That anchor is a bill that was really charged, never one the previous
+    change only planned: switching to weekly and straight back to monthly on
+    Feb 16 still bills Mar 1, the date it would have been without either.
     """
     pending = sorted(changes, key=lambda c: c.on)
     anchor, k = start, 0
+    billed: date | None = None
     while True:
-        due = nth_bill(anchor, cycle, k)
+        try:
+            due = nth_bill(anchor, cycle, k)
+        except (OverflowError, ValueError):
+            return  # Past the year 9999.
         if pending and pending[0].on < due:
             change = pending.pop(0)
-            if k > 0:
-                anchor = nth_bill(anchor, cycle, k - 1)
-                k = 1
+            if billed is not None:
+                anchor, k = billed, 1
             cycle = change.cycle
             while nth_bill(anchor, cycle, k) < change.on:
                 k += 1
             continue
         yield due
+        billed = due
         k += 1
 
 

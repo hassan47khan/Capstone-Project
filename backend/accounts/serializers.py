@@ -54,6 +54,16 @@ def _new_password():
     )
 
 
+def _current_password():
+    message = "Enter your current password."
+    return serializers.CharField(
+        max_length=128,
+        trim_whitespace=False,
+        style={"input_type": "password"},
+        error_messages={"required": message, "blank": message},
+    )
+
+
 class RegisterSerializer(serializers.Serializer):
     email = _email()
     password = _new_password()
@@ -71,6 +81,25 @@ class LoginSerializer(serializers.Serializer):
         style={"input_type": "password"},
         error_messages={"required": "Enter your password.", "blank": "Enter your password."},
     )
+
+
+class PasswordChangeSerializer(serializers.Serializer):
+    """POST /me/password."""
+
+    current_password = _current_password()
+    new_password = _new_password()
+
+
+class AccountDeleteSerializer(serializers.Serializer):
+    """POST /me/delete."""
+
+    password = _current_password()
+
+
+class ExportSerializer(serializers.Serializer):
+    filename = serializers.CharField(help_text="e.g. subtrak-export-2026-10-01.csv")
+    mime_type = serializers.CharField(help_text="text/csv or application/json")
+    content = serializers.CharField(help_text="The whole file, as UTF-8 text.")
 
 
 class TokenPairSerializer(serializers.Serializer):

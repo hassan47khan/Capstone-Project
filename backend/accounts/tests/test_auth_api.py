@@ -11,13 +11,14 @@ import pytest
 from django.core import mail
 from django.db import connection
 from django.db.models import QuerySet
+from django.test import RequestFactory
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts import auth, tokens
 from accounts.models import EmailLinkToken, LoginFailures, RevokedRefreshToken, User
 from accounts.serializers import PASSWORD_MESSAGE
-from accounts.throttles import AuthEmailThrottle, AuthIPThrottle
+from accounts.throttles import AuthEmailThrottle, AuthIPThrottle, client_ip
 from subscriptions.seed import DEMO_PASSWORD
 
 ALEX = "alex.kim@example.com"
@@ -580,3 +581,30 @@ def test_two_refreshes_racing_on_one_token_give_one_pair(anon, alex, monkeypatch
     response = post(anon, "/auth/refresh", {"refresh": refresh})
 
     assert response.status_code == 401
+
+
+def test_mongodb_deletes_revoked_refresh_tokens_once_they_have_expired(db):
+    indexes = connection.get_collection("revoked_refresh_tokens").index_information()
+
+    ttl = [i for i in indexes.values() if i["key"] == [("expires_at", 1)]]
+    assert len(ttl) == 1 and ttl[0]["expireAfterSeconds"] == 0
+
+
+@pytest.mark.parametrize(
+    ("trusted", "header", "expected"),
+    [
+        # Nothing is trusted unless a deploy names the header.
+        ("", "203.0.113.7", "10.0.0.1"),
+        ("CF-Connecting-IP", "203.0.113.7", "203.0.113.7"),
+        ("CF-Connecting-IP", "2001:db8::1", "2001:db8::1"),
+        ("CF-Connecting-IP", "not an address", "10.0.0.1"),
+        ("CF-Connecting-IP", None, "10.0.0.1"),
+    ],
+)
+def test_the_ip_limit_counts_callers_not_the_proxy(settings, trusted, header, expected):
+    settings.CLIENT_IP_HEADER = trusted
+    headers = {"X-Forwarded-For": "198.51.100.1"}
+    if header is not None:
+        headers["CF-Connecting-IP"] = header
+    request = RequestFactory().post("/", headers=headers, REMOTE_ADDR="10.0.0.1")
+    assert client_ip(request) == expected

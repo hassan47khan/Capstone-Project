@@ -5,6 +5,7 @@ user, and another user's row is a 404 rather than a 403, so the API never
 confirms that an id exists (spec section 11).
 """
 
+from bson import ObjectId
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.response import Response
@@ -24,9 +25,17 @@ from .serializers import (
     NotificationRuleSerializer,
     NotificationRuleUpdateSerializer,
 )
+from .summaries import starting_now
 from .tasks import ensure_notification
 
 NO_CONTENT = OpenApiResponse(description="Done; no body.")
+
+
+def _object_id(value: str) -> ObjectId:
+    """A path id as an ObjectId, or 404: a malformed id is just "not found"."""
+    if not ObjectId.is_valid(value):
+        raise not_found()
+    return ObjectId(value)
 
 
 def _device(token: DeviceToken) -> dict:
@@ -67,7 +76,9 @@ class DeviceDetailView(APIView):
     )
     def delete(self, request, device_id):
         """Stop sending push to this device. Used on log out."""
-        deleted, _ = DeviceToken.objects.filter(pk=device_id, user=request.user).delete()
+        deleted, _ = DeviceToken.objects.filter(
+            pk=_object_id(device_id), user=request.user
+        ).delete()
         if not deleted:
             raise not_found()
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -139,13 +150,8 @@ class NotificationReadView(APIView):
         """Mark one alert read. Idempotent."""
         from django.utils import timezone
 
-        updated = Notification.objects.filter(
-            pk=notification_id, user=request.user, read_at=None
-        ).update(read_at=timezone.now())
-        if (
-            not updated
-            and not Notification.objects.filter(pk=notification_id, user=request.user).exists()
-        ):
+        mine = Notification.objects.filter(pk=_object_id(notification_id), user=request.user)
+        if not mine.filter(read_at=None).update(read_at=timezone.now()) and not mine.exists():
             raise not_found()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -177,10 +183,11 @@ class NotificationRulesView(APIView):
         """Change one or more settings, and reschedule what they affect."""
         changes = body(NotificationRuleUpdateSerializer, request, partial=True)
         rules = rules_for(request.user)
-        for field, value in changes.items():
+        today = today_for(request.user)
+        for field, value in {**changes, **starting_now(rules, changes, today)}.items():
             setattr(rules, field, value)
         rules.save()
         # Lead times and the send hour decide every pending due_at, so the
         # existing reminders have to move with them (spec section 8).
-        reschedule_for_user(request.user, today=today_for(request.user))
+        reschedule_for_user(request.user, today=today)
         return Response(NotificationRuleSerializer(rules).data)

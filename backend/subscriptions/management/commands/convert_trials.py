@@ -13,7 +13,7 @@ class Command(BaseCommand):
             "--today",
             type=date.fromisoformat,
             default=None,
-            help="Treat this day (YYYY-MM-DD) as today. Default: today's date.",
+            help="Treat this day (YYYY-MM-DD) as today. Default: each owner's own date.",
         )
 
     def handle(self, *args, today, **options):

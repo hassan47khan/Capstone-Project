@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -190,6 +192,17 @@ class Subscription(models.Model):
     @property
     def cycle(self) -> Cycle:
         return Cycle(self.billing_cycle, self.custom_cycle_count, self.custom_cycle_unit)
+
+    @property
+    def first_bill_on(self) -> date:
+        """The day billing starts, which every later bill is counted from.
+
+        `start_date`, except after a free trial: nothing is charged on the day
+        a trial begins, and the first bill is the day it ends (04 §6a).
+        """
+        if self.trial_ends_on is None:
+            return self.start_date
+        return max(self.start_date, self.trial_ends_on)
 
     def clean(self):
         errors = {}

@@ -5,24 +5,29 @@ import math
 
 from django.utils import timezone as django_timezone
 from drf_spectacular.utils import OpenApiResponse, extend_schema
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.generics import RetrieveAPIView
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.clock import today_for
 from core.contract import ApiError, errors
+from notifications.scheduling import reschedule_for_user
 from subscriptions import fx
 from subscriptions.models import FxRate
 
-from . import auth, tokens
+from . import auth, lifecycle, tokens
 from .models import settings_for
 from .serializers import (
+    AccountDeleteSerializer,
     CooldownSerializer,
     CurrencyListSerializer,
     EmailSerializer,
     EmailTokenSerializer,
+    ExportSerializer,
     LoginSerializer,
+    PasswordChangeSerializer,
     PasswordResetConfirmSerializer,
     ProfileUpdateSerializer,
     RefreshSerializer,
@@ -35,7 +40,7 @@ from .serializers import (
     UserSettingsUpdateSerializer,
 )
 from .services.timezones import is_valid_timezone, zone_options, zone_regions
-from .throttles import AuthEmailThrottle, AuthIPThrottle
+from .throttles import AccountPasswordThrottle, AuthEmailThrottle, AuthIPThrottle
 
 NO_CONTENT = OpenApiResponse(description="Done; no body.")
 
@@ -119,8 +124,11 @@ class SettingsView(APIView):
         if "currency" in changes:
             prefs.display_currency = fx.check_display_currency(changes["currency"])
             fields.append("display_currency")
+        moved = False
         if "timezone" in changes:
-            prefs.timezone = _checked_timezone(changes["timezone"])
+            zone = _checked_timezone(changes["timezone"])
+            moved = zone != prefs.timezone
+            prefs.timezone = zone
             fields.append("timezone")
         for field in ("date_format", "theme"):
             if field in changes:
@@ -128,6 +136,10 @@ class SettingsView(APIView):
                 fields.append(field)
         if fields:
             prefs.save(update_fields=fields)
+        if moved:
+            # Reminders are stored as UTC instants for a local hour, so a new
+            # zone moves every one still to come (US-5).
+            reschedule_for_user(request.user, today=today_for(request.user))
         return Response(UserSettingsSerializer(prefs).data)
 
 
@@ -222,11 +234,8 @@ class AuthMeView(MeView):
         return super().get(request, *args, **kwargs)
 
 
-class PublicView(APIView):
-    """Reached without a token; a stale Authorization header must not cause a 401."""
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
+class CredentialView(APIView):
+    """Anything that takes a password or an email: one body check and one 429."""
 
     def throttled(self, request, wait):
         wait = math.ceil(wait or 60)
@@ -242,10 +251,82 @@ class PublicView(APIView):
         return serializer.validated_data
 
 
+class PublicView(CredentialView):
+    """Reached without a token; a stale Authorization header must not cause a 401."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+
 class LimitedView(PublicView):
     """Rate limited per IP and per email."""
 
     throttle_classes = [AuthIPThrottle, AuthEmailThrottle]
+
+
+class PasswordChangeView(CredentialView):
+    """`/me/password`. Neither `04 §5` nor `09 §6` names a path for this, the
+    export or the deletion, so they sit under `/me` like the settings."""
+
+    throttle_classes = [AccountPasswordThrottle]
+
+    @extend_schema(
+        operation_id="me_password_change",
+        tags=["me"],
+        request=PasswordChangeSerializer,
+        responses={200: TokenPairSerializer, **errors(400, 401, 429)},
+    )
+    def post(self, request):
+        """Change the password (09 §6). Every other session ends; the new tokens
+        keep this one. 400 `password_incorrect` for a wrong current password."""
+        data = self.valid(PasswordChangeSerializer, request)
+        pair = lifecycle.change_password(
+            request.user, data["current_password"], data["new_password"]
+        )
+        return Response(TokenPairSerializer(pair).data)
+
+
+class AccountDeleteView(CredentialView):
+    throttle_classes = [AccountPasswordThrottle]
+
+    @extend_schema(
+        operation_id="me_delete",
+        tags=["me"],
+        request=AccountDeleteSerializer,
+        responses={204: NO_CONTENT, **errors(400, 401, 409, 429)},
+    )
+    def post(self, request):
+        """Delete the account and everything in it, for good (09 §6). A POST,
+        because it needs a body and DELETE bodies get dropped along the way.
+
+        400 `password_incorrect`. 409 `last_admin`: make someone else the
+        family's admin first."""
+        data = self.valid(AccountDeleteSerializer, request)
+        lifecycle.delete_account(request.user, data["password"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ExportQuery(serializers.Serializer):
+    # Not `format`: DRF reads that one itself, to pick a renderer.
+    type = serializers.ChoiceField(choices=["csv", "json"], default="csv")
+
+
+class ExportView(APIView):
+    @extend_schema(
+        operation_id="me_export",
+        tags=["me"],
+        parameters=[ExportQuery],
+        responses={200: ExportSerializer, **errors(400, 401)},
+    )
+    def get(self, request):
+        """The caller's data as a file to save (09 §6): `csv` is one row per
+        subscription, `json` is everything the account holds."""
+        query = ExportQuery(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        file = lifecycle.export(
+            request.user, query.validated_data["type"], today=today_for(request.user)
+        )
+        return Response(ExportSerializer(file).data)
 
 
 class RegisterView(LimitedView):

@@ -40,6 +40,7 @@ from .services.cycles import add_months
 
 NO_CONTENT = OpenApiResponse(description="Done; no body.")
 MAX_RANGE_DAYS = 366
+MAX_RANGE_YEAR = 2100
 
 
 def query(serializer_class, request) -> dict:
@@ -340,6 +341,10 @@ class UpcomingQuery(serializers.Serializer):
         start, end = attrs.get("start"), attrs.get("end")
         if (start is None) != (end is None):
             raise serializers.ValidationError("Send both start and end, or neither.")
+        # Every bill up to `end` is worked out from the first, so a year like
+        # 9999 is a lot of work for a calendar nobody scrolls to.
+        if end and end.year > MAX_RANGE_YEAR:
+            raise serializers.ValidationError(f"end must be in {MAX_RANGE_YEAR} or earlier.")
         if start and not start <= end <= start + timedelta(days=MAX_RANGE_DAYS):
             raise serializers.ValidationError(
                 f"end must be on or after start, at most {MAX_RANGE_DAYS} days later."
@@ -432,7 +437,7 @@ class ChargeConfirmView(APIView):
         operation_id="charges_confirm",
         tags=["charges"],
         request=ChargeConfirmInputSerializer,
-        responses={200: ChargeSerializer, **errors(400, 401, 404, 409)},
+        responses={200: ChargeSerializer, **errors(400, 401, 403, 404, 409)},
     )
     def post(self, request, charge_id):
         """Confirm a charge as expected, or with the amount actually charged.
@@ -440,8 +445,11 @@ class ChargeConfirmView(APIView):
         Higher than expected: the subscription takes the new price and, if the
         notification rules want it, a price-increase alert goes out. Lower: the
         new price, silently. Editing the price directly never alerts.
-        409 `charge_already_confirmed`."""
+        409 `charge_already_confirmed`. 403 `family_cannot_edit` for a different
+        amount, because that changes the price; confirming as expected is allowed."""
         row = charges.owned(request.user, charge_id)
         amount = body(ChargeConfirmInputSerializer, request).get("amount")
+        if amount is not None and amount != row.expected_amount:
+            require_edit(request.user)
         row = charges.confirm(row, amount=amount, today=today_for(request.user))
         return Response(presenters.charge(row))

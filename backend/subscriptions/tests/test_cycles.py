@@ -165,3 +165,40 @@ def test_bill_dates_stops_before_the_given_day():
 def test_invalid_cycles_are_rejected(args):
     with pytest.raises(ValueError):
         Cycle(*args)
+
+
+def test_a_change_undone_the_same_day_leaves_the_schedule_where_it_was():
+    # Weekly by mistake on Feb 16, and straight back to monthly. The second
+    # change used to anchor on Feb 15, a weekly bill that never happened, and
+    # billed on the 15th from then on.
+    changes = [
+        CycleChange(date(2026, 2, 16), Cycle("weekly")),
+        CycleChange(date(2026, 2, 16), MONTHLY),
+    ]
+    assert first(4, date(2026, 1, 1), MONTHLY, changes) == [
+        date(2026, 1, 1),
+        date(2026, 2, 1),
+        date(2026, 3, 1),
+        date(2026, 4, 1),
+    ]
+
+
+def test_a_second_change_counts_from_the_last_bill_really_charged():
+    changes = [
+        CycleChange(date(2026, 2, 10), Cycle("yearly")),
+        CycleChange(date(2026, 2, 20), Cycle("quarterly")),
+    ]
+    assert first(4, date(2026, 1, 1), MONTHLY, changes) == [
+        date(2026, 1, 1),
+        date(2026, 2, 1),
+        date(2026, 5, 1),
+        date(2026, 8, 1),
+    ]
+
+
+def test_the_schedule_ends_with_the_last_year_a_date_can_hold():
+    assert list(schedule(date(9998, 6, 1), Cycle("yearly"))) == [date(9998, 6, 1), date(9999, 6, 1)]
+    assert list(schedule(date(9999, 12, 20), Cycle("weekly"))) == [
+        date(9999, 12, 20),
+        date(9999, 12, 27),
+    ]

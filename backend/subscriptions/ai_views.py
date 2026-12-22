@@ -185,14 +185,16 @@ class RemindView(APIView):
         operation_id="shared_plans_remind",
         tags=["shared-plans"],
         request=None,
-        responses={200: ReminderSerializer, **errors(401, 404, 409, 429)},
+        responses={200: ReminderSerializer, **errors(401, 403, 404, 409, 429)},
     )
     def post(self, request, plan_id, payment_id):
         """Remind a participant about a pending share: by email when there is an
         address, otherwise the client opens the share sheet with `message`.
 
         409 `already_paid`. 429 `throttled`: one reminder per 24 hours.
+        403 `family_cannot_edit`.
         """
+        require_edit(request.user)
         reminder = sharing.remind(request.user, plan_id, payment_id, today=today_for(request.user))
         return Response(ReminderSerializer(reminder).data)
 
@@ -202,14 +204,16 @@ class MarkPaidView(APIView):
         operation_id="shared_plans_mark_paid",
         tags=["shared-plans"],
         request=MarkPaidInputSerializer,
-        responses={200: SharedPlanSerializer, **errors(400, 401, 404, 409)},
+        responses={200: SharedPlanSerializer, **errors(400, 401, 403, 404, 409)},
     )
     def post(self, request, plan_id, payment_id):
         """Record that a participant paid their share this period, or undo it with
         `paid: false`. Returns the updated plan.
 
         409 `owner_share`: the owner's own share is always paid.
+        403 `family_cannot_edit`.
         """
+        require_edit(request.user)
         data = body(MarkPaidInputSerializer, request)
         plan = sharing.mark_paid(
             request.user, plan_id, payment_id, today=today_for(request.user), paid=data["paid"]

@@ -25,6 +25,8 @@ def pinned_settings(settings):
     settings.CELERY_TASK_EAGER_PROPAGATES = True
     # The scan too, rather than on a thread the test would have to wait for.
     settings.EXTRACTION_SCAN_IN_THREAD = False
+    # Nor any scheduled job on a thread of its own (core/housekeeping.py).
+    settings.HOUSEKEEPING_IN_THREAD = False
     # Never a developer's Redis: the suite would then share rate-limit
     # counters between runs, and between itself and a running server.
     settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
