@@ -78,7 +78,7 @@ Anyone can email a SubTrak user, so the model's input is attacker-controlled.
 | Spoofing | Email pretends to be Netflix | A known service's values only go green when the From domain is that service's own | `extraction/pipeline.py` (`SERVICE_DOMAINS`) |
 | EoP | Extraction writes data by itself | Nothing auto-creates. Only "Confirm and track" writes a subscription, after the user has seen every field | `extraction/reviews.py` |
 | DoS / cost | Flooding scans to run up the API bill | Per-user daily cap (`EXTRACTION_DAILY_CAP`, 30), a kill switch (`EXTRACTION_ENABLED`), a circuit breaker on provider errors, and the cheapest model (Claude Haiku). Live eval runs are capped at $0.50 and only Christian can start one | `extraction/circuit.py`, `config/settings.py`, `.github/workflows/pipeline.yml` |
-| Info disclosure | Email text sent to a third party | Only the visible text of matching receipts goes to Anthropic's API, which doesn't train on API data by default. The Connect screen says access is read-only and limited to receipts, but doesn't name the AI provider yet (accepted, item 9 below) | `features/extraction/ConnectEmailScreen.tsx` |
+| Info disclosure | Email text sent to a third party | Only the visible text of matching receipts goes to Anthropic's API, which doesn't train on API data by default. The Connect screen says access is read-only and limited to receipts, and names Anthropic before anything is sent | `features/extraction/ConnectEmailScreen.tsx` |
 
 **Accepted:** a forged From header still passes the domain check, because we don't read Gmail's
 SPF/DMARC result yet. CSS hiding beyond inline styles and simple class rules isn't detected. Both are
@@ -95,9 +95,9 @@ limited by the confirm step: the worst case is a wrong value the user is asked t
 | Info disclosure | Shared-plan participant emails misused | Stored only on the plan, used only for the invite and reminders, gone when the participant is removed; reminder emails at most once a day per payment | `subscriptions/sharing.py` |
 | Spoofing | Invitation link reused | Invitations expire after 7 days, can be revoked, and respect the seat limit | `family/invitations.py` |
 
-**Open follow-up (10 §2):** a member who is demoted keeps Remind and Mark paid on plans that were
-already shared with them. Low impact (it can only send the daily reminder or tick a payment), tracked
-for after the course.
+**Closed follow-up (10 §2):** a member who is demoted no longer keeps Remind and Mark paid, and can't
+move a price by confirming a charge at a different amount. Both check `require_edit`, like every other
+subscription write.
 
 ## 5. Platform checks from the card
 
@@ -135,11 +135,13 @@ Both fixes only change `mobile/package-lock.json` (12 lines each way); `package.
 2. Forged From headers and unusual CSS hiding in extraction (section 3), bounded by the confirm step.
 3. PBKDF2 instead of Argon2 (section 1).
 4. A lockout can keep a real user out for 15 minutes (section 1).
-5. Push notifications show the subscription name on the lock screen; the "discreet" option is in the
-   app's types but not built on the server.
-6. A demoted family member keeps Remind and Mark paid on already-shared plans (section 4).
-7. No account deletion or data export yet (spec section 15).
-8. No device-level E2E or penetration test; everything above is checked by unit and integration
+5. Push notifications show the subscription name on the lock screen unless the user turns on "Hide
+   Names in Push" (Notification Rules). It is off by default.
+6. No device-level E2E or penetration test; everything above is checked by unit and integration
    tests and code review (see `docs/qa/test-coverage.md`).
-9. The Connect email screen doesn't yet tell the user that receipt text is sent to an AI provider
-   (spec section 11 asks for that). A one-line copy change for after the course.
+7. The per-IP login limit trusts `CF-Connecting-IP` on Render (`CLIENT_IP_HEADER`). It holds only
+   while every request passes through Render's proxy. The per-account lockout doesn't depend on it.
+8. Deleting an account leaves two things: the name someone else typed for them on that person's own
+   shared plan (the email address is removed), and any database backup until it expires.
+9. The JSON export is as sensitive as the account. It needs a signed-in session, is written only to
+   the app's private cache, and is removed at the next export, sign-in or sign-out.

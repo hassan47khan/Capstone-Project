@@ -36,7 +36,7 @@ itself the first thing to fix.
 | Named real users for the Week 3 requirements work | Name three actual people matching the personas, schedule the questions | Product Owner | Sprint 0 |
 | Participant accounts vs guest link (US-15) | Require registration, as designed in section 6 | Product Owner | Sprint 1 |
 | Totals treatment — trials excluded, shared plans at full price with an "owed to you" line | Adopt as written in section 9 | Product Owner | Sprint 1 |
-| Account deletion and data export | Small epic in Sprint 5 | Product Owner | **Sprint 2 planning — now overdue.** `09 §6` specifies all three (Export Data, Change password, Delete account with a typed double confirm) and none has an endpoint, so three DoD boxes cannot be ticked. Needed before any store release: Google Play requires in-app account deletion. Hassan's recommendation is to do it *after* the on-device verification pass, since nobody demos deleting their account. |
+| Account deletion and data export | Small epic in Sprint 5 | Product Owner | **Settled 2026-12-22: built**, with Change password (`09 §6`). Deletion is immediate and asks for the password as well as the typed word. Decisions are in the root `CLAUDE.md`. |
 | Push transport | Expo Push Service, Android-first for demos | Team | Sprint 0 |
 | LLM provider, model and daily cost cap | One vision-capable small model, per-user daily cap and a kill switch | Team | Sprint 2 |
 | Contract reminder window counted back from the notice deadline (US-18) | Confirm the literal reading in section 8 | Product Owner | Sprint 4 planning |

@@ -310,8 +310,8 @@ an instant theme flip is jarring. Shorten it to 100ms rather than removing it.
 - [x] FX wording consistent across SelectCurrency and any family billing screen.
 - [x] Timezone local times tick live.
 - [x] Every toggle's full row is the touch target.
-- [ ] Delete account double-confirms with typed input.
-- [ ] All settings persist server-side and survive reinstall.
+- [x] Delete account double-confirms with typed input.
+- [x] All settings persist server-side and survive reinstall.
 
 **Ticked 2026-11-29, with the evidence for each.** The subtitle, the single
 Notifications row and the route into Notification Rules are asserted in
@@ -329,14 +329,16 @@ Hermes' cut-down ICU makes `Intl` with a `timeZone` disagree between phone and
 Jest. Toggle rows are `02 §7`'s full-row targets, asserted in the component
 suite.
 
-**Still open, and why:**
+**Updated 2026-12-22.** *Delete account* calls `POST /me/delete`; the two
+steps, the typed word and the password are asserted in
+`mobile/src/features/settings/AccountSheets.test.tsx`. Asking for the password
+as well is an addition to §6: a typed word proves intent, not identity. *All
+settings persist*: the theme is saved to `UserSettings.theme` and applied at
+launch (`StoredPreferences.tsx`), and so is every other row. Export Data,
+Change password and the "You have unsaved changes" sign-out warning (§7) are
+built too.
 
-- *Delete account* needs an endpoint. Nothing is built, so the double confirm
-  has nothing to call.
-- *All settings persist* — currency, time zone and date format now do, through
-  `GET`/`PATCH /me/settings`. The **theme does not**: it is `ThemeProvider`
-  state and resets on restart. The field exists (`UserSettings.theme`) and the
-  endpoint accepts it; wiring Profile's segmented control to it is the
-  remaining step.
-- Export Data and Help & Support (§1) are also still unbuilt: no export
-  endpoint, and no support link chosen.
+**Still open, and why:** Help & Support (§1) has no link chosen; haptic
+feedback (§6) has nothing to turn off yet; the alert threshold row (§5) needs a
+SettingsRow that can be dimmed with a reason.
+
